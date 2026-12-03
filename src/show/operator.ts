@@ -1,10 +1,12 @@
 import './show.css';
-import { backgrounds, defaultLook, defaultScreens, effects, kinds } from '../shared/show.js';
-import type { Cursor, Look, ShowItem, ShowState, Slide } from '../shared/show.js';
+import './studio.css';
+import { defaultLook, defaultScreens, kinds } from '../shared/show.js';
+import type { Cursor, ShowItem, ShowState, Slide } from '../shared/show.js';
 import { connect, element } from './connection.js';
 import type { PairLink } from './connection.js';
 import { composition } from './composition.js';
 import { openProjection, screenControls } from './screens.js';
+import { createStudio } from './studio.js';
 
 const editor = element<HTMLDialogElement>('editor');
 const form = element<HTMLFormElement>('editor-form');
@@ -12,7 +14,6 @@ const pairDialog = element<HTMLDialogElement>('pair-dialog');
 const search = element<HTMLInputElement>('search');
 const selectAddress = element<HTMLSelectElement>('addresses');
 const qr = element<HTMLImageElement>('qr');
-const file = element<HTMLInputElement>('video-file');
 const importFile = element<HTMLInputElement>('import-file');
 const midiButton = element<HTMLButtonElement>('midi');
 const clockButton = element<HTMLButtonElement>('clock');
@@ -23,10 +24,9 @@ const steps = [...document.querySelectorAll<HTMLButtonElement>('[data-step]')];
 const buttons = ['add', 'pair', 'take', 'edit', 'clock', 'midi', 'backup', 'restore', 'screens'].map(element<HTMLButtonElement>);
 const drawPreview = composition(element('preview'), 'Selecione um slide');
 const drawLive = composition(element('live'), 'Aguardando apresentação');
-const drawLook = composition(element('look-preview'), 'Prévia do visual');
 const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
 
-let state: ShowState = { library: [], screens: defaultScreens, revision: 0, live: null, display: 'black', transport: null, item: null, next: null };
+let state: ShowState = { library: [], screens: defaultScreens, revision: 0, live: null, display: 'black', transport: null, item: null, next: null, take: 0 };
 let selection: Cursor | null = null;
 let editorRevision = 0;
 let editorId = '';
@@ -41,6 +41,7 @@ let slidesKey = '';
 let midiAccess: MIDIAccess | undefined;
 let midiInput: MIDIInput | undefined;
 let ticks = 0;
+let previewTake = 0;
 
 const send = connect('operator', message => {
   if (message.saved) {
@@ -56,8 +57,9 @@ const send = connect('operator', message => {
     saveButton.disabled = false;
     if (element<HTMLDialogElement>('screens-dialog').open) screens.error(message.error);
     else if (editor.open) element('editor-error').textContent = message.error;
-    else notice(message.error);
+    else if (!studio.error(message.error)) notice(message.error);
   }
+  if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
   if (message.state) {
     state = message.state;
     render();
@@ -82,8 +84,10 @@ const send = connect('operator', message => {
     if (editor.open) element('editor-error').textContent = 'Conexão interrompida. Confira o roteiro ao reconectar.';
   }
   if (!connected && element<HTMLDialogElement>('screens-dialog').open) screens.error('Conexão interrompida.');
+  if (!connected) studio.error('Conexão interrompida. Confira o visual ao reconectar.');
   render();
 });
+const studio = createStudio(send, render, () => state.revision);
 
 const screens = screenControls(() => state.screens, send, () => {
   const current = links[Number(selectAddress.value)] ?? links[0];
@@ -108,7 +112,7 @@ function selectItem(id: string, index = 0): void {
   render();
 }
 
-function render(): void {
+function render(replay = false): void {
   let item = state.library.find(item => item.id === selection?.id);
   if (!item) {
     item = state.library[0];
@@ -153,17 +157,15 @@ function render(): void {
     if (focused) list.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 
-  const slideSignature = JSON.stringify([state.revision, selection, state.live, item?.slides]);
+  const slideSignature = JSON.stringify([item?.id, item?.slides]);
+  const container = element('slides');
   if (slidesKey !== slideSignature) {
     slidesKey = slideSignature;
-    const container = element('slides');
     const focused = (document.activeElement as HTMLElement)?.dataset.index;
     container.replaceChildren(...(item?.slides ?? []).map((slide, index) => {
       const button = document.createElement('button');
       button.className = 'slide-card';
       button.dataset.index = String(index);
-      button.setAttribute('aria-pressed', String(selection?.index === index));
-      button.classList.toggle('is-live', state.live?.id === item?.id && state.live?.index === index);
       const label = document.createElement('span');
       label.className = 'slide-label';
       label.textContent = `${slide.label || `Slide ${index + 1}`}${slide.beat === null ? '' : ` · Batida ${slide.beat}`}`;
@@ -172,18 +174,25 @@ function render(): void {
       copy.textContent = slide.text;
       button.append(label, copy);
       button.onclick = () => selectItem(item!.id, index);
-      button.ondblclick = () => send('cue', { cursor: { id: item!.id, index } });
+      button.ondblclick = () => studio.take({ id: item!.id, index });
       return button;
     }));
     if (focused !== undefined) container.querySelector<HTMLButtonElement>(`[data-index="${focused}"]`)?.focus({ preventScroll: true });
+  }
+  for (const button of container.querySelectorAll<HTMLButtonElement>('.slide-card')) {
+    const index = Number(button.dataset.index);
+    button.setAttribute('aria-pressed', String(selection?.index === index));
+    button.classList.toggle('is-live', state.live?.id === item?.id && state.live?.index === index);
   }
   element('item-kind').textContent = item ? kinds[item.kind] : 'Slides';
   element('item-title').textContent = item?.title ?? 'Escolha um item';
   element('slide-count').textContent = item ? `${item.slides.length} ${item.slides.length === 1 ? 'slide' : 'slides'}` : '';
   element('preview-name').textContent = item?.title ?? '';
   element('live-name').textContent = state.item?.title ?? '';
-  drawPreview(item ?? null, selection, 'text');
-  drawLive(state.item, state.live, state.display);
+  element('live').closest<HTMLElement>('.monitor')!.dataset.display = state.display;
+  if (replay) previewTake += 1;
+  drawPreview(studio.show(item ?? null, online), selection, 'text', previewTake);
+  drawLive(state.item, state.live, state.display, state.take);
 
   for (const button of [...buttons, ...modes, ...steps]) button.disabled = !online;
   element<HTMLButtonElement>('take').disabled ||= !selection;
@@ -207,55 +216,16 @@ function draft(): ShowItem {
     const labeled = /^\[([^\]\n]+)\][\t ]*\n/.exec(block);
     return { label: labeled?.[1].trim() ?? '', text: block.slice(labeled?.[0].length ?? 0).trim(), beat: rawBeats[index]?.trim() ? Number(rawBeats[index]) : null };
   });
-  const look: Look = {
-    background: field('background').value as Look['background'], effect: field('effect').value as Look['effect'],
-    color: field('color').value, shade: Number(field('shade').value), speed: Number(field('speed').value),
-    size: Number(field('size').value), duration: Number(field('duration').value), video: field('video').value,
-  };
+  const look = state.library.find(item => item.id === editorId)?.look ?? defaultLook;
   return { id: editorId, title: field('title').value.trim(), kind: field('kind').value as ShowItem['kind'], reference: field('reference').value.trim(), bpm: Number(field('bpm').value), slides, look };
-}
-
-function updateLook() {
-  const item = draft();
-  if (!item.slides.length) item.slides = [{ label: '', text: 'Sua projeção', beat: null }];
-  element('video-fields').hidden = item.look.background !== 'video';
-  const suffixes = { 'look-speed': '×', 'look-shade': '%', 'look-size': '%', 'look-duration': ' ms' };
-  for (const output of form.querySelectorAll('output')) {
-    const id = output.htmlFor.value as keyof typeof suffixes;
-    output.value = element<HTMLInputElement>(id).value + suffixes[id];
-  }
-  drawLook(item, { id: item.id, index: 0 }, 'text');
-}
-
-function mediaHeaders(): HeadersInit {
-  return { 'x-auth-pin': new URLSearchParams(location.search).get('pin') ?? '1234' };
-}
-
-async function loadVideos(selected: string) {
-  options('video', { '': 'Escolher vídeo', ...(selected ? { [selected]: selected.split('/').pop()! } : {}) });
-  field('video').value = selected;
-  try {
-    const response = await fetch('/api/midias', { headers: mediaHeaders() });
-    if (!response.ok) throw new Error();
-    const media: { nome: string; url: string }[] = await response.json();
-    if (!editor.open) return;
-    const value = field('video').value;
-    const videos = media.filter(entry => /\.(mp4|webm)$/i.test(entry.nome));
-    options('video', { '': 'Escolher vídeo', ...(value ? { [value]: value.split('/').pop()! } : {}), ...Object.fromEntries(videos.map(entry => [entry.url, entry.nome])) });
-    field('video').value = value;
-    updateLook();
-  } catch {
-    element('upload-status').textContent = 'Não foi possível carregar a biblioteca de vídeos.';
-  }
 }
 
 function openEditor(item?: ShowItem): void {
   editorId = item?.id ?? crypto.randomUUID();
   editorRevision = state.revision;
   form.reset();
-  element('editor-title').textContent = item ? 'Editar item' : 'Novo item';
+  element('editor-title').textContent = item ? 'Editar texto' : 'Novo item';
   element('editor-error').textContent = '';
-  element('upload-status').textContent = '';
   const index = state.library.findIndex(entry => entry.id === editorId);
   element('remove').hidden = !item;
   element<HTMLButtonElement>('move-up').hidden = index <= 0;
@@ -266,11 +236,7 @@ function openEditor(item?: ShowItem): void {
   field('bpm').value = String(item?.bpm ?? 84);
   field('text').value = item?.slides.map(slide => (slide.label ? `[${slide.label}]\n` : '') + slide.text).join('\n\n') ?? '';
   field('beats').value = item?.slides.map(slide => slide.beat ?? '').join(', ') ?? '';
-  const look = item?.look ?? defaultLook;
-  for (const [name, value] of Object.entries(look)) if (name !== 'video') field(name).value = String(value);
   editor.showModal();
-  void loadVideos(look.video);
-  updateLook();
 }
 
 function persist(library: ShowItem[], revision: number, next: Cursor | null = null): void {
@@ -290,13 +256,11 @@ function confirm(title: string, message: string): Promise<boolean> {
   return new Promise(resolve => modal.addEventListener('close', () => resolve(modal.returnValue === 'confirm'), { once: true }));
 }
 
-options('background', backgrounds);
-options('effect', effects);
 options('kind', kinds);
-search.oninput = render;
+search.oninput = () => render();
 element('add').onclick = () => openEditor();
 element('edit').onclick = () => openEditor(state.library.find(item => item.id === selection?.id));
-element('take').onclick = () => send('cue', { cursor: selection });
+element('take').onclick = () => studio.take(selection);
 element('screen').onclick = () => openProjection(state.screens.projection);
 for (const button of modes) button.onclick = () => send('display', { mode: button.dataset.mode });
 for (const button of steps) button.onclick = () => send('step', { step: Number(button.dataset.step) });
@@ -304,7 +268,6 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-close]'
   button.onclick = () => element<HTMLDialogElement>(button.dataset.close!).close();
 }
 clockButton.onclick = () => send('transport', { source: state.transport?.source === 'clock' ? null : 'clock' });
-form.oninput = updateLook;
 form.onsubmit = event => {
   event.preventDefault();
   const item = draft();
@@ -327,27 +290,6 @@ element('remove').onclick = async () => {
   if (await confirm('Excluir item?', 'O item e seus slides serão removidos do roteiro.')) {
     persist(state.library.filter(item => item.id !== editorId), editorRevision);
   }
-};
-editor.addEventListener('close', () => drawLook(null, null, 'black'));
-
-file.onchange = async () => {
-  const media = file.files?.[0];
-  const status = element('upload-status');
-  if (!media) return;
-  if (!/\.(mp4|webm)$/i.test(media.name)) { status.textContent = 'Escolha um vídeo MP4 ou WebM.'; return; }
-  status.textContent = 'Enviando vídeo…';
-  file.disabled = true;
-  try {
-    const body = new FormData();
-    body.append('file', media);
-    const response = await fetch('/api/upload', { method: 'POST', body, headers: mediaHeaders() });
-    const result = await response.json();
-    if (!response.ok || !result.tipo?.startsWith('video/')) throw new Error(result.error ?? 'O arquivo não é um vídeo compatível.');
-    if (editor.open) await loadVideos(result.url);
-    status.textContent = 'Vídeo disponível na biblioteca.';
-  } catch (error) {
-    status.textContent = error instanceof Error ? error.message : 'Falha ao enviar o vídeo.';
-  } finally { file.disabled = false; file.value = ''; }
 };
 
 element('backup').onclick = () => {
@@ -444,11 +386,23 @@ midiButton.onclick = async () => {
 };
 
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey || document.querySelector('dialog[open]')) return;
-  if ((event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')) return;
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || document.querySelector('dialog[open]')) return;
+  const target = event.target as HTMLElement;
+  const takeShortcut = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
+  if (takeShortcut) { event.preventDefault(); studio.take(selection); return; }
+  if (event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Escape') { event.preventDefault(); send('display', { mode: 'black' }); return; }
+  if (target?.closest('input:not([type="range"]):not([type="color"]),textarea,select,[contenteditable]')) return;
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    if (target?.closest('input')) return;
     event.preventDefault();
     send('step', { step: event.key === 'ArrowRight' ? 1 : -1 });
-  } else if (event.key === 'Enter' && !(event.target as HTMLElement)?.closest('button,a')) send('cue', { cursor: selection });
+  } else if (event.key.toLowerCase() === 'l') {
+    event.preventDefault();
+    send('toggle-text');
+  } else if (event.key === 'Enter' && (!target?.closest('button,a') || target.closest('.slide-card,.rundown-item'))) {
+    event.preventDefault();
+    studio.take(selection);
+  }
 });
 render();

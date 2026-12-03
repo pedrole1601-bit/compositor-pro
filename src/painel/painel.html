@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Compositor Pro v2 — Painel de Controle</title>
+    <title>Editor de cenas · Compositor Pro</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
@@ -1965,10 +1965,10 @@
 <body>
     <header>
         <div class="logo">
-            <div class="logo-icon"><i data-lucide="layers"></i></div>
-            <span>COMPOSITOR PRO</span>
-            <span class="logo-version">v2</span>
+            <span class="brand-mark"><img src="../../docs/logo.png" alt=""></span>
+            <span>Compositor <strong>Pro</strong></span>
         </div>
+        <nav class="scene-nav" aria-label="Espaços de trabalho"><a href="/apresentar">Operação ao vivo</a><span aria-current="page">Editor de cenas</span></nav>
         <div class="header-center">
             <div class="connection-led" id="connection-status">
                 <div class="led-dot off" id="status-dot"></div>
@@ -1976,13 +1976,12 @@
             </div>
         </div>
         <div class="header-right">
-            <a href="/apresentar" class="btn-open-telao">Operação ao vivo</a>
             <span class="res-badge" id="header-res" title="Clique para alterar resolução">1920×1080</span>
             <input type="password" class="pin-input" id="pin-input" value="1234" maxlength="6"
                 aria-label="PIN de acesso">
             <button class="btn-open-telao" id="main-open-telao" aria-label="Abrir telão">
                 <i data-lucide="monitor-play"></i>
-                <span>TELÃO</span>
+                <span>Abrir cena no telão</span>
             </button>
         </div>
     </header>
@@ -2051,7 +2050,7 @@
             <div class="preview-header">
                 <div class="preview-label">
                     <div class="preview-live-dot"></div>
-                    <span>PREVIEW</span>
+                    <span>Prévia da cena</span>
                 </div>
             </div>
             <div class="canvas-container">
@@ -2067,7 +2066,7 @@
                     <button class="btn" id="btn-save"><i data-lucide="save"></i><span>Salvar</span></button>
                     <button class="btn" id="btn-load"><i data-lucide="folder-open"></i><span>Carregar</span></button>
                     <button class="btn btn-primary" id="btn-open-external">
-                        <i data-lucide="monitor-play"></i><span>ABRIR TELÃO</span>
+                        <i data-lucide="monitor-play"></i><span>Abrir cena no telão</span>
                     </button>
                 </div>
             </div>

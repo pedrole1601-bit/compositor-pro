@@ -3,6 +3,7 @@
 // Part 2: Camera Selection, Scene Transitions
 // ============================================================
 
+import './theme.css';
 import type {
     Frame,
     Scene,

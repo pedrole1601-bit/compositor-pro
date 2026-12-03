@@ -1,5 +1,19 @@
-export const effects = { corte: 'Corte', dissolve: 'Dissolução', revelar: 'Revelação em linhas', foco: 'Foco suave' };
-export const backgrounds = { aurora: 'Aurora', nevoa: 'Névoa', ondas: 'Ondas de luz', video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto' };
+export const effects = {
+  corte: 'Corte', dissolve: 'Dissolver', revelar: 'Revelar linhas', foco: 'Entrar em foco',
+  subir: 'Subir', cortina: 'Cortina', expandir: 'Expandir',
+};
+export const generated = {
+  aurora: { name: 'Aurora', color: '#657dff', seed: 12 },
+  nevoa: { name: 'Névoa', color: '#ca8159', seed: 26 },
+  ondas: { name: 'Ondas de luz', color: '#4d94f0', seed: 39 },
+  poeira: { name: 'Poeira de luz', color: '#e1ae65', seed: 43 },
+  horizonte: { name: 'Horizonte', color: '#e88e60', seed: 57 },
+  prisma: { name: 'Prisma', color: '#ad70ed', seed: 62 },
+  agua: { name: 'Água', color: '#50b8be', seed: 76 },
+  brasas: { name: 'Brasas', color: '#f0764f', seed: 88 },
+};
+export const sources = { video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto' };
+export type Generated = keyof typeof generated;
 export const kinds = { letra: 'Letra', passagem: 'Passagem', aviso: 'Aviso' };
 
 export interface Slide {
@@ -9,7 +23,7 @@ export interface Slide {
 }
 
 export interface Look {
-  background: keyof typeof backgrounds;
+  background: Generated | keyof typeof sources;
   color: string;
   speed: number;
   shade: number;
@@ -17,6 +31,9 @@ export interface Look {
   effect: keyof typeof effects;
   duration: number;
   video: string;
+  intensity?: number;
+  seed?: number;
+  stagger?: number;
 }
 
 export interface ShowItem {
@@ -59,6 +76,7 @@ export interface ShowState {
   transport: Transport | null;
   item: ShowItem | null;
   next: { title: string; slide: Slide } | null;
+  take: number;
 }
 
 export const defaultLook: Look = {

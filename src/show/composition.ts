@@ -1,4 +1,6 @@
 import type { Cursor, ShowItem, ShowState } from '../shared/show.js';
+import { generated } from '../shared/show.js';
+import { generatedBackground } from './background.js';
 
 export function composition(root: HTMLElement, placeholder = '') {
   const backdrop = document.createElement('div');
@@ -17,6 +19,7 @@ export function composition(root: HTMLElement, placeholder = '') {
   let textKey = '';
   let scale = 1;
   let video: HTMLVideoElement | undefined;
+  let generator: ReturnType<typeof generatedBackground> | undefined;
 
   function fit() {
     if (!text.clientHeight) return;
@@ -32,12 +35,14 @@ export function composition(root: HTMLElement, placeholder = '') {
   const observer = new ResizeObserver(fit);
   observer.observe(root);
 
-  return (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display']) => {
+  return (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0) => {
     const look = item?.look;
     const slide = cursor && item?.slides[cursor.index];
-    const media = look?.background === 'video' ? look.video : look?.background;
+    const procedural = look && Object.hasOwn(generated, look.background);
+    const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background;
     if ((media ?? '') !== mediaKey) {
       mediaKey = media ?? '';
+      generator?.pause();
       if (video) { video.pause(); video.removeAttribute('src'); video.load(); video = undefined; }
       backdrop.replaceChildren();
       if (look?.background === 'video' && look.video) {
@@ -53,10 +58,9 @@ export function composition(root: HTMLElement, placeholder = '') {
         frame.tabIndex = -1;
         frame.setAttribute('aria-hidden', 'true');
         backdrop.append(frame);
-      } else if (look && look.background !== 'preto') {
-        const field = document.createElement('div');
-        field.className = `field ${look.background}`;
-        backdrop.append(field);
+      } else if (procedural) {
+        generator ??= generatedBackground();
+        backdrop.append(generator.field);
       }
     }
     if (look) {
@@ -66,12 +70,13 @@ export function composition(root: HTMLElement, placeholder = '') {
       root.style.setProperty('--reveal', `${look.duration}ms`);
       scale = look.size / 100;
       if (video) video.playbackRate = look.speed;
+      if (procedural) generator?.update(look, display !== 'black');
     }
     root.toggleAttribute('data-black', display === 'black' && (!!item || !placeholder));
     status.hidden = !!item || !placeholder;
     const visible = !!slide && display === 'text';
     text.hidden = !visible;
-    const identity = visible ? JSON.stringify([cursor, slide.text, item.kind, item.reference, look!.effect]) : '';
+    const identity = visible ? JSON.stringify([cursor, slide.text, item.kind, item.reference, look!.effect, look!.duration, look!.stagger, take]) : '';
     if (identity !== textKey) {
       textKey = identity;
       text.className = '';
@@ -80,7 +85,7 @@ export function composition(root: HTMLElement, placeholder = '') {
         slide.text.split('\n').forEach((line, i) => {
           const row = document.createElement('span');
           row.className = 'line';
-          row.style.setProperty('--delay', `${Math.min(i, 5) * 75}ms`);
+          row.style.setProperty('--delay', `${Math.min(i, 9) * (look!.stagger ?? 75)}ms`);
           row.textContent = line;
           words.append(row);
         });

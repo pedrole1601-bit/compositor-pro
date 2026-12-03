@@ -31,7 +31,7 @@ function createWindow(options, route) {
   });
   contents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
-    if (input.key === 'F11' || (input.key === 'Escape' && win !== desk && win.isFullScreen())) {
+    if (input.key === 'F11' || (input.key === 'Escape' && route.startsWith('/palco') && win.isFullScreen())) {
       win.setFullScreen(!win.isFullScreen());
       event.preventDefault();
     }

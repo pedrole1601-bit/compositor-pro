@@ -1,6 +1,6 @@
 {
   "name": "compositor-pro-v2",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Operação ao vivo, projeção e composição visual para igrejas",
   "productName": "Compositor Pro",
   "main": "desktop/main.mjs",

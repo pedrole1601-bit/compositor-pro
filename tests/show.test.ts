@@ -19,7 +19,11 @@ test('valida texto, mídia e ordem das batidas antes de gravar', () => {
   assert.throws(() => parseLibrary(library), /marcações/);
   library[0].slides[1].beat = 9;
   library[0].look = { ...library[0].look, background: 'video', video: '/uploads/../arquivo.mp4' };
-  assert.throws(() => parseLibrary(library), /vídeo/);
+  assert.throws(() => parseLibrary(library), /vídeo/i);
+  library[0].look = { ...demo[0].look, background: 'agua', seed: 1000 };
+  assert.throws(() => parseLibrary(library), /visual/);
+  library[0].look.seed = 82;
+  assert.equal(parseLibrary(library)[0].look.background, 'agua');
 });
 
 test('sincroniza projeção e dois retornos e restringe os comandos por função', async () => {
@@ -84,6 +88,20 @@ test('sincroniza projeção e dois retornos e restringe os comandos por função
     await operator.wait(message => message.error?.includes('outra janela'));
     operator.send('cue', { cursor: { id: demo[0].id, index: 0 } });
     await projection.wait(message => message.state?.live?.index === 0);
+    const tuned = { ...library[0].look, background: 'prisma', effect: 'subir', stagger: 125, seed: 19 };
+    operator.send('visual', { id: demo[0].id, look: tuned, revision: 1 });
+    await operator.wait(message => message.visualSaved?.look.background === 'prisma');
+    const stillLive = await projection.wait(message => message.state?.revision === 2);
+    assert.equal(stillLive.state.item.look.background, library[0].look.background);
+    operator.send('cue', { cursor: { id: demo[0].id, index: 0 } });
+    await projection.wait(message => message.state?.item?.look.background === 'prisma' && message.state?.take === 2);
+    operator.send('toggle-text');
+    await projection.wait(message => message.state?.display === 'background' && message.state?.take === 2);
+    projection.send('display', { mode: 'black' });
+    await operator.wait(message => message.state?.display === 'black' && message.state?.take === 2);
+    operator.send('toggle-text');
+    operator.send('cue', { cursor: { id: demo[0].id, index: 0 } });
+    await stageA.wait(message => message.state?.display === 'text' && message.state?.take === 3);
     operator.send('transport', { source: 'clock' });
     await Promise.all([projection, stageA, stageB].map(client => client.wait(message => message.state?.live?.index === 1)));
     stageB.send('display', { mode: 'black' });
@@ -99,7 +117,7 @@ test('sincroniza projeção e dois retornos e restringe os comandos por função
       const remote = await connect('remote', { key }, fakeLAN);
       await remote.wait(message => message.state);
       remote.send('display', { mode: 'background' });
-      await projection.wait(message => message.state?.display === 'background');
+      await projection.wait(message => message.state?.display === 'background' && message.state?.live?.index === 2);
       const closed = once(remote.socket, 'close');
       operator.send('pair', { enable: false });
       assert.equal((await closed)[0], 1008);

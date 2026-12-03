@@ -1,0 +1,18 @@
+:root {
+  color-scheme: dark;
+  --page: #111114;
+  --chrome: #17171b;
+  --surface: #1b1b21;
+  --raised: #26262d;
+  --stroke: #38383f;
+  --muted: #acabaf;
+  --ink: #f2efec;
+  --accent: #efc58c;
+  --accent-dark: #291e12;
+  --selected: #33291e;
+  --red: #f18e90;
+  --ui-font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+}
+
+.brand-mark { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px; background: var(--accent); border-radius: 7px; color: var(--accent-dark); }
+.brand-mark img { display: block; width: 19px; height: 19px; object-fit: contain; }

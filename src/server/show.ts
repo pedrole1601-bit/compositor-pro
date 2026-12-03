@@ -6,8 +6,8 @@ import path from 'node:path';
 import type { Express } from 'express';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
-import { adjacent, backgrounds, defaultScreens, demo, effects, kinds, markedSlide } from '../shared/show.js';
-import type { Cursor, ScreenSettings, ShowItem, ShowState, Transport } from '../shared/show.js';
+import { adjacent, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
+import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, Transport } from '../shared/show.js';
 
 export function isLocal(req: IncomingMessage): boolean {
   const ip = req.socket.remoteAddress;
@@ -26,14 +26,7 @@ export function parseLibrary(value: unknown): ShowItem[] {
       throw new Error('Confira o título, o BPM (30–250) e os blocos de texto de cada item.');
     }
     ids.add(item.id);
-    const look = item.look;
-    if (!look || !Object.hasOwn(backgrounds, look.background) || !Object.hasOwn(effects, look.effect) ||
-        typeof look.color !== 'string' || !/^#[\da-f]{6}$/i.test(look.color) || !inRange(look.speed, 0.25, 3) ||
-        !inRange(look.shade, 0, 85) || !inRange(look.size, 60, 140) || !inRange(look.duration, 100, 2000) ||
-        typeof look.video !== 'string' || (look.video !== '' && !/^\/uploads\/[\w.-]{1,220}\.(mp4|webm)$/i.test(look.video)) ||
-        (look.background === 'video' && !look.video)) {
-      throw new Error('Confira o visual e escolha um vídeo MP4 ou WebM quando esse fundo estiver selecionado.');
-    }
+    validateLook(item.look);
     let lastBeat = 0;
     for (const slide of item.slides) {
       if (!slide || typeof slide.text !== 'string' || !slide.text.trim() || slide.text.length > 700 ||
@@ -53,6 +46,19 @@ export function parseLibrary(value: unknown): ShowItem[] {
 
 function inRange(value: unknown, min: number, max: number): boolean {
   return typeof value === 'number' && value >= min && value <= max;
+}
+
+function validateLook(look: Look): void {
+  if (!look || (!Object.hasOwn(generated, look.background) && !Object.hasOwn(sources, look.background)) || !Object.hasOwn(effects, look.effect) ||
+      typeof look.color !== 'string' || !/^#[\da-f]{6}$/i.test(look.color) || !inRange(look.speed, 0.25, 3) ||
+      !inRange(look.shade, 0, 85) || !inRange(look.size, 60, 140) || !inRange(look.duration, 100, 2000) ||
+      (look.intensity !== undefined && !inRange(look.intensity, 10, 100)) ||
+      (look.seed !== undefined && (!Number.isInteger(look.seed) || !inRange(look.seed, 0, 999))) ||
+      (look.stagger !== undefined && !inRange(look.stagger, 0, 180)) ||
+      typeof look.video !== 'string' || (look.video !== '' && !/^\/uploads\/[\w.-]{1,220}\.(mp4|webm)$/i.test(look.video)) ||
+      (look.background === 'video' && !look.video)) {
+    throw new Error('Confira os ajustes do visual. Para usar Vídeo, escolha um arquivo MP4 ou WebM.');
+  }
 }
 
 function parseScreens(value: ScreenSettings): ScreenSettings {
@@ -97,6 +103,8 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   let screens = { ...load(screenFile, defaultScreens, parseScreens), revision: 0 };
   let revision = 0;
   let live: Cursor | null = null;
+  let liveItem: ShowItem | null = null;
+  let take = 0;
   let display: Display = 'black';
   let transport: Transport | null = null;
   let keys: { remote: string; stage: string } | null = null;
@@ -135,6 +143,25 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     return library.find(item => item.id === cursor?.id) ?? null;
   }
 
+  function adjacentLive(step: -1 | 1): Cursor | null {
+    if (!live || !liveItem) return library[0] ? { id: library[0].id, index: 0 } : null;
+    const current = liveItem;
+    return adjacent(library.map(item => item.id === current.id ? current : item), live, step);
+  }
+
+  function saveLibrary(saved: ShowItem[], expectedRevision: number): void {
+    if (expectedRevision !== revision) throw new Error('O roteiro mudou em outra janela. Confira a versão atual.');
+    store(file, parseLibrary(saved));
+    library = saved;
+    revision += 1;
+  }
+
+  function saveLook(item: ShowItem, look: Look, expectedRevision: number): ShowItem {
+    const updated = { ...item, look };
+    saveLibrary(library.map(entry => entry.id === item.id ? updated : entry), expectedRevision);
+    return updated;
+  }
+
   function send(client: WebSocket, data: object): void {
     if (client.readyState !== WebSocket.OPEN) return;
     if (client.bufferedAmount > 2_000_000) return client.terminate();
@@ -142,10 +169,10 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   }
 
   function snapshot(role: Role, profile?: string): ShowState {
-    const following = live ? adjacent(library, live, 1) : library[0] && { id: library[0].id, index: 0 };
-    const followingItem = itemAt(following);
+    const following = adjacentLive(1);
+    const followingItem = following?.id === liveItem?.id ? liveItem : itemAt(following);
     return {
-      library: role === 'operator' ? library : [], revision, live, display, transport, item: itemAt(live),
+      library: role === 'operator' ? library : [], revision, live, display, transport, item: liveItem, take,
       screens: { ...screens, stages: role === 'operator' ? screens.stages : role === 'stage' ? screens.stages.filter(stage => stage.id === profile) : [] },
       next: following && followingItem ? { title: followingItem.title, slide: followingItem.slides[following.index] } : null,
     };
@@ -156,7 +183,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   }
 
   function seek(beat: number): boolean {
-    const item = itemAt(live);
+    const item = liveItem;
     if (!live || !item) return false;
     const index = markedSlide(item.slides, beat);
     if (index < 0 || index === live.index) return false;
@@ -164,8 +191,14 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     return true;
   }
 
+  function toggleText(): boolean {
+    if (!liveItem || display === 'black') return false;
+    display = display === 'text' ? 'background' : 'text';
+    return true;
+  }
+
   const timer = setInterval(() => {
-    const item = itemAt(live);
+    const item = liveItem;
     if (transport?.source === 'clock' && item && seek(1 + (Date.now() - transport.startedAt) * item.bpm / 60000)) publish();
   }, 40);
   timer.unref();
@@ -195,12 +228,18 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
           send(client, { state: snapshot(requested, profile) });
           return;
         }
+        if (role === 'projection') {
+          if (msg.action === 'display' && msg.mode === 'black') { display = 'black'; publish(); }
+          if (msg.action === 'toggle-text' && toggleText()) publish();
+          return;
+        }
         if (role !== 'operator' && role !== 'remote') return;
         switch (msg.action) {
           case 'step': {
             if (msg.step !== -1 && msg.step !== 1) return;
-            const next = live ? adjacent(library, live, msg.step) : library[0] && { id: library[0].id, index: 0 };
+            const next = adjacentLive(msg.step);
             if (!next) return;
+            if (next.id !== live?.id) liveItem = itemAt(next);
             live = next;
             transport = null;
             break;
@@ -209,26 +248,35 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
             if (msg.mode !== 'text' && msg.mode !== 'background' && msg.mode !== 'black') return;
             display = msg.mode;
             break;
+          case 'toggle-text':
+            if (!toggleText()) return;
+            break;
           default:
             if (role !== 'operator') return;
             switch (msg.action) {
               case 'cue': {
-                const item = itemAt(msg.cursor);
+                let item = itemAt(msg.cursor);
                 const index = msg.cursor?.index;
                 if (!item || !Number.isInteger(index) || !item.slides[index]) return;
+                if (msg.look !== undefined) item = saveLook(item, msg.look, msg.revision);
                 live = { id: item.id, index };
+                liveItem = item;
+                take += 1;
                 transport = null;
                 display = 'text';
+                if (msg.look !== undefined) send(client, { visualSaved: { id: item.id, look: item.look } });
+                break;
+              }
+              case 'visual': {
+                const item = itemAt({ id: msg.id, index: 0 });
+                if (!item) return;
+                const { id, look } = saveLook(item, msg.look, msg.revision);
+                send(client, { visualSaved: { id, look } });
                 break;
               }
               case 'save': {
-                if (msg.revision !== revision) throw new Error('O roteiro mudou em outra janela. Reabra o editor para atualizar.');
-                const saved = parseLibrary(msg.library);
-                store(file, saved);
-                library = saved;
-                revision += 1;
-                transport = null;
-                if (!itemAt(live)?.slides[live!.index]) live = null;
+                saveLibrary(msg.library, msg.revision);
+                if (live && !itemAt(live)) { live = liveItem = transport = null; display = 'black'; }
                 send(client, { saved: true });
                 break;
               }
@@ -244,11 +292,11 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
               }
               case 'transport': {
                 if (msg.source !== 'clock' && msg.source !== 'midi' && msg.source !== null) return;
-                if (msg.source && !itemAt(live)?.slides.some(slide => slide.beat !== null)) {
+                if (msg.source && !liveItem?.slides.some(slide => slide.beat !== null)) {
                   throw new Error('Coloque um item no ar e marque as batidas dos blocos.');
                 }
                 transport = msg.source ? { source: msg.source, startedAt: Date.now(), beat: 1 } : null;
-                if (transport) { seek(1); display = 'text'; }
+                if (transport) seek(1);
                 break;
               }
               case 'pulse':

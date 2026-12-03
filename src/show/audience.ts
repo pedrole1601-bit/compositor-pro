@@ -7,12 +7,17 @@ const role = document.body.dataset.role!;
 
 if (role === 'projection') {
   const render = composition(element('projection'));
-  connect('projection', ({ state }) => {
+  const send = connect('projection', ({ state }) => {
     if (state) {
       document.body.dataset.fit = state.screens.projection.fit;
-      render(state.item, state.live, state.display);
+      render(state.item, state.live, state.display, state.take);
     }
   }, () => {});
+  document.addEventListener('keydown', event => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape') { event.preventDefault(); send('display', { mode: 'black' }); }
+    if (event.key.toLowerCase() === 'l') { event.preventDefault(); send('toggle-text'); }
+  });
   document.addEventListener('dblclick', () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen();

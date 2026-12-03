@@ -1,0 +1,192 @@
+import { generated } from '../shared/show.js';
+import type { Generated, Look } from '../shared/show.js';
+
+const styles = Object.keys(generated);
+
+const fragment = `
+precision highp float;
+uniform vec2 resolution;
+uniform vec3 tint;
+uniform float time, style, intensity, seed;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), u.x), u.y);
+}
+float clouds(vec2 p) {
+  float sum = 0.0, weight = 0.53;
+  for (int i = 0; i < 4; i++) {
+    sum += noise(p) * weight;
+    p = mat2(1.65, -1.18, 1.18, 1.65) * p + 3.17;
+    weight *= 0.5;
+  }
+  return sum;
+}
+float light(float x, float width) { return exp(-abs(x) / width); }
+float particles(vec2 p, float scale, float radius, float drift) {
+  vec2 cell = floor(p * scale), square = fract(p * scale);
+  vec2 point = vec2(hash(cell + 39.1), hash(cell + 17.7)) * 0.52 + 0.24;
+  float glow = 0.74 + 0.26 * sin(drift * 0.5 + 15.0 * hash(cell));
+  float d = length(square - point);
+  return (0.54 * light(d, radius * 2.7) + 0.46 * light(d, radius)) * glow * smoothstep(0.42, 0.9, hash(cell + 27.0));
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / resolution;
+  vec2 p = (gl_FragCoord.xy - resolution * 0.5) / resolution.y;
+  vec2 q = p + vec2(seed * 0.736, seed * 0.617);
+  float t = time * 0.2;
+  float detail = clouds(q * 2.2 + vec2(t * 0.24, -t * 0.12));
+  float veil = 0.0, highlight = 0.0;
+  vec3 accent = mix(tint.brg, vec3(0.12, 0.57, 0.62), 0.58);
+  if (style < 0.5) {
+    float sweep = -0.05 + 0.21 * sin(p.x * 2.1 + t) + 0.15 * (detail - 0.5);
+    float curtain = light(p.y - sweep, 0.13) * (0.44 + 0.56 * noise(vec2(q.x * 20.0 + t, q.y * 2.0)));
+    veil = curtain * (0.38 + 0.62 * detail) + 0.18 * light(p.y - sweep + 0.28, 0.27);
+    highlight = 0.32 * light(p.y - sweep, 0.037) + 0.13 * particles(q, 29.0, 0.045, t);
+  } else if (style < 1.5) {
+    float mist = clouds(q * vec2(2.8, 4.4) + vec2(-t * 0.4, 0.0) + detail * 1.4);
+    veil = pow(mist * 1.24, 2.35) * light(p.y + 0.13, 0.5) + detail * 0.28;
+    highlight = 0.32 * pow(detail, 2.0) * light(p.x - 0.43, 0.77);
+    accent = tint * 0.78 + vec3(0.13, 0.04, 0.08);
+  } else if (style < 2.5) {
+    float elevation = p.y + 0.19 * sin(p.x * 2.7 + t) + 0.08 * cos(p.x * 6.0 - t * 0.55);
+    float ribbon = sin(26.0 * elevation + 3.0 * detail);
+    veil = (0.2 + pow(0.5 + 0.5 * ribbon, 5.0) * 0.65) * light(elevation + 0.14, 0.28);
+    highlight = pow(0.5 + 0.5 * ribbon, 13.0) * light(elevation + 0.14, 0.14) * 0.49;
+  } else if (style < 3.5) {
+    veil = 0.29 * detail + 0.55 * particles(q - vec2(t * 0.032, t * 0.078), 15.0, 0.09, t);
+    highlight = 0.79 * particles(q + vec2(t * 0.025, -t * 0.092), 6.0, 0.063, t) + 0.23 * particles(q - t * 0.042, 32.0, 0.03, t);
+    accent = vec3(0.28, 0.12, 0.065);
+  } else if (style < 4.5) {
+    float horizon = -0.16;
+    float mountain = horizon + 0.045 + 0.086 * noise(vec2(q.x * 4.2 + t * 0.12, seed));
+    float daylight = smoothstep(mountain - 0.006, mountain + 0.008, p.y);
+    vec2 sun = vec2(p.x - 0.29, p.y - 0.09 - 0.03 * sin(t * 0.28));
+    veil = daylight * (0.65 * light(length(sun), 0.24) + light(p.y - horizon, 0.25) * 0.36);
+    veil += (1.0 - daylight) * detail * 0.29 * light(p.y - horizon, 0.19);
+    highlight = daylight * (0.75 * (1.0 - smoothstep(0.054, 0.059, length(sun))) + 0.22 * light(p.y - mountain, 0.033));
+    accent = vec3(0.45, 0.20, 0.14);
+  } else if (style < 5.5) {
+    float beam = 2.4 * p.x + 4.6 * p.y + 0.52 * sin(t * 0.7) + 0.07 * seed;
+    float cuts = abs(fract(beam * 0.35) - 0.5);
+    veil = 0.64 * light(cuts, 0.17) * (0.36 + detail) + 0.19 * light(p.x + p.y + 0.42, 0.38);
+    highlight = 0.52 * light(cuts - 0.093, 0.045) * light(p.y - 0.08, 0.44);
+    accent = mix(tint.gbr, vec3(0.49, 0.45, 0.81), 0.53);
+  } else if (style < 6.5) {
+    vec2 warp = q * 7.0 + vec2(t * 0.41, -t * 0.21);
+    float water = sin(warp.x + cos(warp.y * 0.9 + t) * 1.9) + sin(warp.y + 1.7 * sin(warp.x * 0.78 - t * 0.78));
+    veil = 0.5 * detail + 0.4 * pow(0.5 + 0.25 * water, 3.0);
+    highlight = 0.42 * pow(0.5 + 0.25 * water, 9.0) * light(p.x - p.y, 0.72);
+    accent = vec3(0.10, 0.30, 0.51);
+  } else {
+    vec2 rise = q - vec2(t * 0.052, t * 0.27);
+    veil = (0.28 + 0.49 * clouds(rise * 2.6)) * light(p.y + 0.49, 0.28);
+    highlight = 0.94 * particles(rise, 14.0, 0.055, t) * light(p.y + 0.24, 0.64);
+    accent = vec3(0.48, 0.075, 0.04);
+  }
+  float vignette = 1.0 - 0.62 * smoothstep(0.31, 0.71, length((uv - 0.5) * vec2(1.04, 0.86)));
+  vec3 color = vec3(0.035, 0.039, 0.061) + accent * (0.08 + detail * 0.19) + tint * veil * 0.85;
+  color = color * intensity * vignette + vec3(1.0, 0.88, 0.74) * highlight * intensity * 0.64;
+  color += (hash(gl_FragCoord.xy) - 0.5) * 0.025;
+  gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
+}`;
+
+export function generatedBackground() {
+  const field = document.createElement('div');
+  const canvas = document.createElement('canvas');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const frameInterval = document.body.classList.contains('projection') ? 15 : 32;
+  let request = 0;
+  let lastFrame = 0;
+  let elapsed = 0;
+  let active = false;
+  let look: Look;
+  let rgb = [0.5, 0.5, 1];
+  let uniforms: Record<string, WebGLUniformLocation | null> = {};
+  let gl: WebGLRenderingContext | null = null;
+
+  function draw(now: number) {
+    request = 0;
+    if (!active || document.hidden || !gl) { lastFrame = 0; return; }
+    if (!lastFrame || now - lastFrame >= frameInterval) {
+      const w = field.clientWidth;
+      const h = field.clientHeight;
+      if (!w || !h) { lastFrame = 0; return; }
+      const scale = Math.min(devicePixelRatio, 1152 / w, 720 / h);
+      const width = Math.max(1, Math.round(w * scale));
+      const height = Math.max(1, Math.round(h * scale));
+      if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+      if (!motion.matches && lastFrame) elapsed += Math.min(now - lastFrame, 64) * look.speed / 1000;
+      lastFrame = now;
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(uniforms.resolution, width, height);
+      gl.uniform3fv(uniforms.tint, rgb);
+      gl.uniform1f(uniforms.time, elapsed);
+      gl.uniform1f(uniforms.style, styles.indexOf(look.background));
+      gl.uniform1f(uniforms.intensity, (look.intensity ?? 68) / 70);
+      gl.uniform1f(uniforms.seed, look.seed ?? generated[look.background as Generated].seed);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    if (!motion.matches) schedule();
+  }
+
+  function schedule() {
+    if (!request && active && gl && !document.hidden) request = requestAnimationFrame(draw);
+  }
+
+  function wake() { lastFrame = 0; schedule(); }
+
+  try {
+    gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
+    if (!gl) throw new Error('WebGL indisponível');
+    const gpu = gl;
+    const program = gpu.createProgram()!;
+    const compile = (type: number, source: string) => {
+      const shader = gpu.createShader(type)!;
+      gpu.shaderSource(shader, source);
+      gpu.compileShader(shader);
+      if (!gpu.getShaderParameter(shader, gpu.COMPILE_STATUS)) throw new Error(gpu.getShaderInfoLog(shader) ?? 'Shader inválido');
+      gpu.attachShader(program, shader);
+      gpu.deleteShader(shader);
+    };
+    compile(gpu.VERTEX_SHADER, 'attribute vec2 point; void main() { gl_Position = vec4(point, 0.0, 1.0); }');
+    compile(gpu.FRAGMENT_SHADER, fragment);
+    gpu.linkProgram(program);
+    if (!gpu.getProgramParameter(program, gpu.LINK_STATUS)) throw new Error(gpu.getProgramInfoLog(program) ?? 'Programa inválido');
+    gpu.useProgram(program);
+    gpu.bindBuffer(gpu.ARRAY_BUFFER, gpu.createBuffer());
+    gpu.bufferData(gpu.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gpu.STATIC_DRAW);
+    const point = gpu.getAttribLocation(program, 'point');
+    gpu.enableVertexAttribArray(point);
+    gpu.vertexAttribPointer(point, 2, gpu.FLOAT, false, 0, 0);
+    uniforms = Object.fromEntries(['resolution', 'tint', 'time', 'style', 'intensity', 'seed'].map(name => [name, gpu.getUniformLocation(program, name)]));
+    canvas.addEventListener('webglcontextlost', () => { gl = null; field.removeAttribute('data-gpu'); });
+    field.append(canvas);
+    field.setAttribute('data-gpu', '');
+    new ResizeObserver(wake).observe(field);
+    motion.addEventListener('change', wake);
+    document.addEventListener('visibilitychange', wake);
+  } catch (error) {
+    console.warn('[Fundos]', error);
+    gl = null;
+  }
+
+  return {
+    field,
+    update(next: Look, visible: boolean) {
+      if (!look || next.color !== look.color) rgb = [1, 3, 5].map(index => parseInt(next.color.slice(index, index + 2), 16) / 255);
+      const change = !look || next.background !== look.background || next.seed !== look.seed || next.color !== look.color || next.intensity !== look.intensity;
+      look = next;
+      field.className = `field ${look.background}`;
+      active = visible;
+      field.toggleAttribute('data-paused', !visible);
+      if (change) wake();
+      else schedule();
+    },
+    pause() { active = false; cancelAnimationFrame(request); request = lastFrame = 0; field.setAttribute('data-paused', ''); },
+  };
+}
