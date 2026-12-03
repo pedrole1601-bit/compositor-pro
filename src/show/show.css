@@ -107,6 +107,10 @@ dialog::backdrop { background: #05050ac7; }
 .pair-dialog { width: min(480px, calc(100vw - 24px)); }
 .pair-body { display: grid; gap: 12px; padding: 16px 18px; line-height: 1.5; font-size: 14px; }
 .pair-body img { border: 1px solid var(--stroke); border-radius: 8px; background: white; justify-self: center; }
+.preview-scene { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.preview-scene button { min-height: 28px; padding: 3px 8px; }
+.item-tempo { margin-top: 12px; }
+.item-tempo summary { cursor: pointer; margin-bottom: 8px; font-size: 13px; }
 #prepare-details { margin-block: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
 .pair-links { display: flex; gap: 6px; flex-wrap: wrap; }
 .notice { position: fixed; bottom: 18px; right: 18px; z-index: 5; max-width: min(440px, calc(100vw - 36px)); border: 1px solid #a47c52; border-radius: 8px; padding: 12px 16px; background: var(--selected); box-shadow: 0 4px 18px #0008; }

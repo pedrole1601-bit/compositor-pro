@@ -29,7 +29,8 @@
         <section class="monitor" aria-labelledby="preview-title">
           <div class="monitor-head"><h2 id="preview-title"><span class="status-dot preview-dot"></span>Prévia</h2><span id="preview-name" class="monitor-name"></span></div>
           <div class="monitor-body"><div id="preview" class="composition"></div></div>
-          <div class="monitor-actions"><div class="segments"><button id="edit">Editar texto</button><button id="jump-visual" aria-controls="studio" aria-expanded="false">Visual</button></div><button id="take" class="primary" aria-keyshortcuts="Enter Control+Enter">Colocar no ar <kbd>Enter</kbd></button></div>
+          <div class="monitor-actions"><div class="segments"><button id="edit">Editar texto</button><button id="jump-visual" aria-controls="studio" aria-expanded="false">Visual</button><button id="scenes" aria-haspopup="dialog" aria-controls="scenes-dialog">Cenas</button></div><button id="take" class="primary" aria-keyshortcuts="Enter Control+Enter">Colocar no ar <kbd>Enter</kbd></button></div>
+          <div id="preview-scene" class="preview-scene" hidden><span id="preview-scene-name"></span><button id="preview-scene-edit" hidden>Editar camadas</button><button id="scene-save" hidden>Salvar cena no roteiro</button></div>
         </section>
         <section class="monitor live-monitor" aria-labelledby="live-title">
           <div class="monitor-head"><h2 id="live-title"><span class="status-dot live-dot"></span>Telão</h2><span id="live-name" class="monitor-name"></span></div>
@@ -103,16 +104,27 @@
       <div class="editor-body">
         <section class="editor-content">
           <label>Título<input name="title" maxlength="120" required></label>
-          <div class="fields"><label>Tipo<select name="kind"></select></label><label>Referência<input name="reference" maxlength="120" placeholder="Ex. Salmo 46:10"></label></div>
-          <label>Texto dos slides<textarea name="text" rows="8" required aria-describedby="text-help" placeholder="[Verso 1]&#10;Primeira linha&#10;Segunda linha&#10;&#10;[Refrão]&#10;…"></textarea></label>
-          <p id="text-help" class="hint">Separe os slides com uma linha em branco. Use <code>[Refrão]</code> para nomear um bloco.</p>
-          <div class="fields tempo"><label>BPM<input name="bpm" type="number" min="30" max="250" required></label><label>Batida de cada slide<input name="beats" placeholder="1, 9, 17" aria-describedby="beats-help"></label></div>
-          <p id="beats-help" class="hint">Use vírgulas. Deixe uma posição vazia para pular a marcação de um slide.</p>
+          <div class="fields"><label>Tipo<select name="kind"></select></label><label id="item-reference">Referência<input name="reference" maxlength="120" placeholder="Ex. Salmo 46:10"></label></div>
+          <p id="scene-item-help" class="hint" hidden>Use uma cena para uma abertura, um intervalo ou um encerramento. Depois de salvar, escolha o que aparecerá no telão.</p>
+          <div id="item-text-fields">
+            <label>Texto dos slides<textarea name="text" rows="8" required aria-describedby="text-help" placeholder="[Verso 1]&#10;Primeira linha&#10;Segunda linha&#10;&#10;[Refrão]&#10;…"></textarea></label>
+            <p id="text-help" class="hint">Separe os slides com uma linha em branco. Use <code>[Refrão]</code> para nomear um bloco.</p>
+            <details class="item-tempo"><summary>Sincronia de banda</summary><div class="fields tempo"><label>BPM<input name="bpm" type="number" min="30" max="250" required></label><label>Batida de cada slide<input name="beats" placeholder="1, 9, 17" aria-describedby="beats-help"></label></div><p id="beats-help" class="hint">Use vírgulas. Deixe uma posição vazia para pular a marcação de um slide.</p></details>
+          </div>
         </section>
       </div>
       <footer class="dialog-actions"><button type="button" id="remove" class="danger">Excluir do roteiro</button><div class="spacer"></div><button type="button" id="move-up">Subir</button><button type="button" id="move-down">Descer</button><button id="save" class="primary" type="submit">Salvar item</button></footer>
       <p id="editor-error" class="dialog-error" role="alert"></p>
     </form>
+  </dialog>
+  <dialog id="scenes-dialog" class="pair-dialog" aria-labelledby="scenes-title">
+    <header class="dialog-head"><h2 id="scenes-title">Cenas</h2><button data-close="scenes-dialog" class="icon-button" aria-label="Fechar cenas">×</button></header>
+    <div class="pair-body">
+      <label>Cena para <strong id="scenes-item"></strong><select id="scene-select"></select></label>
+      <p id="scenes-status" class="hint" role="status"></p>
+      <p class="hint">Escolha uma cena existente ou crie uma nova. O telão muda ao colocar a prévia no ar.</p>
+    </div>
+    <footer class="dialog-actions"><button id="scene-new">Criar cena</button><button id="scene-edit">Editar camadas</button><button id="scene-use" class="primary">Usar na prévia</button></footer>
   </dialog>
 
   <dialog id="pair-dialog" class="pair-dialog">

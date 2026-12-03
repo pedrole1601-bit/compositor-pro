@@ -10,6 +10,7 @@ export function createStudio(
   send: (action: string, values?: object) => boolean,
   refresh: (replay?: boolean) => void,
   revision: () => number,
+  openScenes: () => void,
 ) {
   const panel = element('studio');
   const styles = element('styles');
@@ -37,6 +38,7 @@ export function createStudio(
     if (!item) return;
     const draft = drafts.get(item.id) ?? { base: item.look, look: item.look };
     const look = { ...draft.look, ...key };
+    if (look.background !== 'cena') delete look.sceneId;
     if (sameLook(look, draft.base)) drafts.delete(item.id);
     else drafts.set(item.id, { ...draft, look });
     additionalStatus = '';
@@ -65,6 +67,12 @@ export function createStudio(
   }
   source.replaceChildren(new Option('Gerador em tempo real', 'generated'), ...Object.entries(sources).map(([id, label]) => new Option(label, id)));
   source.onchange = () => {
+    if (source.value === 'cena') {
+      const current = item && (drafts.get(item.id)?.look ?? item.look);
+      source.value = current && Object.hasOwn(generated, current.background) ? 'generated' : current?.background ?? 'generated';
+      openScenes();
+      return;
+    }
     const useGenerator = source.value === 'generated';
     const preset = generated[activeBackground];
     const accentColor = (preset as { accentColor?: string }).accentColor;
@@ -212,6 +220,24 @@ export function createStudio(
       if (!item) return false;
       update({ background: 'video', video: url });
       return true;
+    },
+    useScene(id: string | null): void {
+      if (!item) return;
+      if (id) update({ background: 'cena', sceneId: id });
+      else if ((drafts.get(item.id)?.look ?? item.look).background === 'cena') {
+        const fallback = item.kind === 'cena' ? 'preto' : 'aurora';
+        update({ background: item.look.background === 'cena' ? fallback : item.look.background });
+      }
+    },
+    hasDraft: () => !!item && drafts.has(item.id),
+    save: () => prepare('visual'),
+    stash: () => sessionStorage.setItem('compositor-scene-drafts', JSON.stringify([...drafts])),
+    restore: () => {
+      try {
+        const saved = sessionStorage.getItem('compositor-scene-drafts');
+        if (saved) for (const [id, draft] of JSON.parse(saved)) drafts.set(id, draft);
+      } catch { }
+      sessionStorage.removeItem('compositor-scene-drafts');
     },
     take(cursor: Cursor | null) { if (cursor) prepare('cue', cursor); },
     saved(id: string, look: Look) {

@@ -1969,6 +1969,19 @@
             <span>Compositor <strong>Pro</strong></span>
         </div>
         <nav class="scene-nav" aria-label="Espaços de trabalho"><a href="/apresentar">Operação ao vivo</a><span aria-current="page">Editor de cenas</span></nav>
+        <div class="context-header" id="context-header" hidden>
+            <div class="context-scene-title">
+                <span>Nome da cena</span>
+                <form id="context-scene-form">
+                    <input id="context-scene-name" type="text" maxlength="80" aria-label="Nome da cena">
+                    <button type="submit" id="context-create-scene" hidden>Criar cena</button>
+                </form>
+            </div>
+            <span class="context-scene-note">Cena reutilizável. Confira as mudanças na prévia e use Colocar no ar para atualizar o telão.</span>
+            <span id="context-save-status" class="context-save-status" aria-live="polite"></span>
+            <button class="context-black" id="context-black" type="button">Preto</button>
+            <a class="context-back" id="context-back" href="/apresentar">Voltar à operação</a>
+        </div>
         <div class="header-center">
             <div class="connection-led" id="connection-status">
                 <div class="led-dot off" id="status-dot"></div>
@@ -2013,6 +2026,15 @@
         <aside class="sidebar-left">
             <div class="sidebar-section">
                 <div class="label-section">Fontes</div>
+                <div class="context-guide" id="context-guide">
+                    <strong>Exemplo · abertura de evento</strong>
+                    <p>Monte um título, fundo ou banner; use a mesma cena em outros itens.</p>
+                    <div class="context-guide-actions">
+                        <button type="button" id="context-guide-text">Camada de texto</button>
+                        <button type="button" id="context-guide-color">Cor</button>
+                        <button type="button" id="context-guide-image">Imagem</button>
+                    </div>
+                </div>
                 <div class="sources-grid" id="sources-grid">
                     <div class="source-card" data-tipo="holyrics"><i data-lucide="monitor"></i><span>Holyrics</span>
                     </div>

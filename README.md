@@ -6,7 +6,7 @@
 
 **Aplicativo independente de projeção, operação ao vivo e composição visual**
 
-Crie cenas com múltiplos frames (câmera, vídeo, imagem, texto, relógio, contador, cor, URL e feed do Holyrics), controle tudo pelo painel e exiba no telão da igreja — com transições suaves e gatilhos automáticos.
+Crie cenas com câmera, vídeo, imagem, texto, relógio, contador, cor, páginas web e feed do Holyrics para projetar em cultos, palestras e outros eventos.
 
 [![Licença MIT](https://img.shields.io/badge/licença-MIT-blue.svg)](#licença)
 [![Node.js 18+](https://img.shields.io/badge/Node.js-18%2B-green.svg)](https://nodejs.org/)
@@ -18,16 +18,17 @@ Crie cenas com múltiplos frames (câmera, vídeo, imagem, texto, relógio, cont
 
 ## Aplicativo para Windows
 
-Extraia o ZIP completo e abra **Compositor Pro.exe**. O aplicativo salva os roteiros, as telas e as mídias nos dados locais do Windows. O ZIP inclui o necessário para rodar e a operação funciona sem internet.
+Extraia o ZIP completo e abra **Compositor Pro.exe**. O aplicativo salva roteiros, cenas, telas e mídias nos dados locais do Windows. O ZIP inclui o necessário para rodar e a operação funciona sem internet.
 
 - **Operação.** Adicione letras, passagens e avisos ao roteiro. Separe cada slide com uma linha em branco e use `[Refrão]` ou `[Verso 1]` para nomeá-lo. Selecione um slide e pressione `Enter` para colocá-lo no ar. Use `Ctrl+Enter` enquanto ajusta o visual. `L` alterna entre letra e só fundo, e `Esc` apaga o telão. As setas navegam no ar. Pressione `Enter` novamente para retomar a saída depois do preto.
 - **Estúdio visual.** Na própria operação, use **Fundo** para gerar Aurora, Névoa, Ondas de luz, Poeira de luz, Horizonte, Prisma, Água ou Brasas. Ajuste cor, intensidade, velocidade e escurecimento. **Variar** muda a composição do mesmo estilo. Também é possível usar vídeo MP4 ou WebM em loop, uma cena ou preto. Em **Entrada do texto**, escolha o efeito, calibre duração e tamanho e use **Testar entrada** para rever na prévia. **Salvar visual** grava o item. **Colocar no ar** aplica o visual da prévia e também o salva.
+- **Cenas no roteiro.** Para uma abertura ou intervalo, adicione um item do tipo **Cena**. Em qualquer item, clique em **Cenas**, escolha um visual e use **Usar na prévia**. **Salvar cena no roteiro** associa a cena para depois. **Criar cena** e **Editar camadas** abrem o Editor com retorno ao mesmo item. Cenas salvas podem ser usadas em vários itens. Uma edição passa a valer nas próximas prévias e publicações, mantendo a versão que está no telão.
 - **Acabamento.** O Estúdio inclui Nebulosa e Feixes de luz. Ajuste cor de acento, vinheta e grão, e use a dissolução entre slides para suavizar a troca de letras. A projeção mantém a leitura atual quando o operador ajusta a prévia.
 - **Ferramentas.** Em **Aviso no telão**, escreva, escolha posição e duração e confira a composição na prévia. Em **Código QR**, gere um link ou texto localmente, baixe o PNG ou publique com legenda. Avisos e QR podem ser retirados enquanto as letras continuam. `Esc` apaga o telão e limpa a sobreposição. O botão **Converter mídia** usa o FFmpeg disponível no computador para gerar MP4, WebM, PNG ou JPEG. A cópia entra na biblioteca e pode ser aplicada à prévia.
 - **Telas.** Em **Telas e retornos**, escolha o monitor, o modo de tela cheia e o enquadramento do público. Crie até 12 perfis de palco, cada um com monitor, layout, relógio, BPM e tamanho do texto. Salve e abra os retornos que quiser usar. A configuração automática prefere um monitor externo. Com um monitor, o telão automático abre em janela. `F11` alterna tela cheia.
 - **Controle e palco na rede local.** Em **Controle remoto**, escaneie o QR code no celular conectado ao mesmo Wi-Fi. Em **Telas e retornos**, use **Copiar link** para abrir um perfil de palco em outro dispositivo. **Encerrar acesso remoto** invalida os links. A sessão usa a porta TCP 47926 por padrão. Permita o aplicativo apenas na rede privada do Windows se o firewall solicitar.
 - **Banda.** Marque as batidas de entrada dos slides, por exemplo `1, 9, 17`. Coloque o primeiro slide no ar e clique em **Iniciar BPM** para seguir o tempo do item. Com uma entrada MIDI conectada, envie MIDI Start e Clock (24 pulsos por batida) para avançar e Stop para parar. As notas MIDI 60 e 61 avançam e voltam manualmente.
-- **Levar o culto para outro PC.** Use **Preparar pacote** para conferir os vídeos e baixar o roteiro com as mídias em um `.cpro`. No computador de destino, apague o telão e use **Importar**. O JSON continua disponível para transferir só o roteiro. Itens que usam uma cena do editor dependem do projeto local de cenas e aparecem no relatório.
+- **Levar o evento para outro PC.** Use **Preparar pacote** para conferir os vídeos e baixar o roteiro com as mídias em um `.cpro`. No computador de destino, apague o telão e use **Importar**. O JSON continua disponível para transferir só o roteiro. Itens com cenas dependem do catálogo instalado no computador de destino e aparecem no relatório.
 - **Retomada.** Depois de reiniciar, o telão começa preto. **Último slide na prévia** carrega a posição gravada. Pressione `Enter` quando estiver pronto para voltar ao ar. Se o roteiro salvo ficar ilegível, o app procura a última cópia válida.
 
 Para desenvolvimento, use Node.js 22.12 ou superior, instale as dependências com `npm ci` e rode `npm run desktop`. `npm run package:win` gera a pasta portátil em `release/`. `npm test` executa os testes de roteiro e sincronização das telas.

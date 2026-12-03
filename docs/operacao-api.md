@@ -18,6 +18,13 @@ O `.cpro` é um ZIP. O `manifest.json` usa `schema: "compositor-pro-rundown"`, `
 
 O pacote transporta roteiro, texto, efeitos, fundos procedurais e os vídeos referenciados. Já as cenas do editor e os perfis de tela são configurações locais. Para uma interface sem mudanças visuais grandes, mantenha a verificação, a exportação e a explicação sobre cenas na mesma ação do roteiro.
 
+## Cenas no roteiro
+
+- `Look.sceneId` é opcional e identifica a cena usada quando `background` vale `cena`. Roteiros antigos sem ID nesse modo continuam seguindo a cena ativa do editor legado. O catálogo mantém os IDs após reiniciar.
+- `GET /api/compositor/scenes` lista o catálogo. `GET /api/compositor/scene-preview/:id` devolve `{ scene, resolution }` em acesso local. Para o telão, operador e projeção recebem `ShowState.sceneSource` apontando para a versão publicada. Ao editar camadas ou salvar o vínculo, a versão publicada continua em exibição até o próximo comando de apresentação relevante.
+- Um item de `kind: 'cena'` pode ter um slide com texto vazio, para usar só o visual. O título do item continua disponível no roteiro e nas telas de operação.
+- O Editor abre no contexto `item`, `slide` e `cena`. Ao voltar à Operação, `item` e `slide` restauram a seleção e `cena` carrega na prévia uma cena recém-criada. Editar no modo contextual salva o catálogo local e não ativa a saída legada.
+
 ## Ferramentas do telão
 
 - `POST /api/ferramentas/qr` recebe JSON `{ value }` e o cabeçalho `x-compositor-tool: qr`. Retorna `{ png }` como uma URL de dados PNG. O texto é codificado localmente e aceita até 512 bytes UTF-8.

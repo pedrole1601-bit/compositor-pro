@@ -4,6 +4,7 @@
 // ============================================================
 
 import './theme.css';
+import { connect } from '../show/connection.js';
 import type {
     Frame,
     Scene,
@@ -90,6 +91,20 @@ class PainelEngine {
     // Layer drag state
     private layerDragSourceId: string | null = null;
 
+    // The contextual editor writes one complete scene through the isolated scene protocol.
+    private contextual = false;
+    private contextItemId = '';
+    private contextSlide = 0;
+    private contextSceneRequest = '';
+    private contextIsNew = false;
+    private contextInitialized = false;
+    private contextNeedsCreation = false;
+    private contextSaveQueue: Scene | null = null;
+    private contextSaveInFlight: Scene | null = null;
+    private contextSaveFailed = false;
+    private contextReturnRequested = false;
+    private contextDisplaySend?: (action: string, values?: object) => boolean;
+
     // DOM refs
     private readonly canvasEl: HTMLElement;
     private readonly propPanel: HTMLElement;
@@ -101,6 +116,11 @@ class PainelEngine {
     private readonly toastContainer: HTMLElement;
 
     constructor() {
+        const params = new URLSearchParams(location.search);
+        this.contextItemId = params.get('item') ?? '';
+        this.contextSlide = Number(params.get('slide'));
+        this.contextSceneRequest = params.get('cena') ?? '';
+        this.contextual = !!this.contextItemId && params.has('slide') && Number.isInteger(this.contextSlide) && this.contextSlide >= 0 && !!this.contextSceneRequest;
         this.canvasEl = document.getElementById('preview-canvas')!;
         this.propPanel = document.getElementById('properties-panel')!;
         this.sceneTabs = document.getElementById('scene-tabs')!;
@@ -109,6 +129,8 @@ class PainelEngine {
         this.statusDot = document.getElementById('status-dot')!;
         this.statusText = document.getElementById('status-text')!;
         this.toastContainer = document.getElementById('toast-container')!;
+
+        if (this.contextual) this.setupContextualUI();
 
         this.readPin();
         this.bindUI();
@@ -122,6 +144,90 @@ class PainelEngine {
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && !this.ws) this.connectWS();
         });
+        window.addEventListener('beforeunload', (event) => {
+            if (this.contextual && this.contextBusy()) { event.preventDefault(); event.returnValue = ''; }
+        });
+    }
+
+    private setupContextualUI(): void {
+        document.body.classList.add('contextual-editor');
+        this.contextDisplaySend = connect('projection', () => {}, () => {});
+        const header = document.getElementById('context-header')!;
+        header.hidden = false;
+        const back = document.getElementById('context-back') as HTMLAnchorElement;
+        this.updateContextBackHref();
+        back.addEventListener('click', (event) => {
+            if (!this.contextBusy()) return;
+            event.preventDefault();
+            this.contextReturnRequested = true;
+            this.setContextSaveStatus('Salvando antes de voltar…');
+        });
+        document.getElementById('context-black')!.addEventListener('click', () => {
+            if (!this.contextDisplaySend?.('display', { mode: 'black' })) this.setContextSaveStatus('Conexão do telão indisponível.');
+        });
+        const name = document.getElementById('context-scene-name') as HTMLInputElement;
+        const saveName = () => {
+            const scene = this.activeScene();
+            const value = name.value.trim();
+            if (!scene || !value || value === scene.nome) return;
+            scene.nome = value;
+            this.renderStatusBar();
+            this.queueContextSave(scene);
+        };
+        name.addEventListener('change', saveName);
+        document.getElementById('context-scene-form')!.addEventListener('submit', (event) => {
+            event.preventDefault();
+            if (this.contextNeedsCreation) this.createContextScene(name.value);
+            else { saveName(); name.blur(); }
+        });
+        document.getElementById('context-guide-text')!.addEventListener('click', () => this.addFrame('texto'));
+        document.getElementById('context-guide-color')!.addEventListener('click', () => this.addFrame('cor'));
+        document.getElementById('context-guide-image')!.addEventListener('click', () => this.addFrame('imagem'));
+        document.getElementById('context-save-status')!.textContent = 'Cada alteração é salva nesta cena.';
+    }
+
+    private updateContextBackHref(): void {
+        const params = new URLSearchParams({ item: this.contextItemId, slide: String(this.contextSlide) });
+        const scene = this.activeScene();
+        (document.getElementById('context-back') as HTMLAnchorElement).href = `/apresentar?${params}${this.contextIsNew && scene ? `&cena=${encodeURIComponent(scene.id)}` : ''}`;
+    }
+
+    private contextBusy(): boolean { return !!this.contextSaveInFlight || (!!this.contextSaveQueue && !this.contextSaveFailed); }
+
+    private setContextSaveStatus(text: string): void {
+        const status = document.getElementById('context-save-status');
+        if (status) status.textContent = text;
+    }
+
+    private queueContextSave(scene: Scene): void {
+        if (!this.contextual) return;
+        this.contextSaveFailed = false;
+        this.contextSaveQueue = JSON.parse(JSON.stringify(scene)) as Scene;
+        this.setContextSaveStatus('Salvando…');
+        this.flushContextSave();
+    }
+
+    private flushContextSave(): void {
+        if (!this.contextual || this.contextSaveInFlight || !this.contextSaveQueue || this.ws?.readyState !== WebSocket.OPEN) return;
+        this.contextSaveInFlight = this.contextSaveQueue;
+        this.contextSaveQueue = null;
+        this.ws.send(JSON.stringify({ tipo: 'cena', payload: { ...this.contextSaveInFlight, _edicao: true } }));
+    }
+
+    private createContextScene(name: string): void {
+        const nome = name.trim();
+        if (!nome) { this.setContextSaveStatus('Informe um nome para criar a cena.'); return; }
+        const scene: Scene = { id: uid(), nome, frames: [] };
+        this.state.cenas.push(scene);
+        this.state.cenaAtivaId = scene.id;
+        this.contextIsNew = true;
+        this.contextNeedsCreation = false;
+        document.body.classList.remove('context-creating-scene');
+        (document.getElementById('context-create-scene') as HTMLButtonElement).hidden = true;
+        this.updateContextBackHref();
+        this.computeScale();
+        this.renderAll();
+        this.queueContextSave(scene);
     }
 
     // ===== CAMERA ENUMERATION =====
@@ -339,6 +445,11 @@ class PainelEngine {
 
         this.ws.addEventListener('close', () => {
             this.setStatus(false);
+            if (this.contextSaveInFlight) {
+                this.contextSaveQueue = this.contextSaveQueue ?? this.contextSaveInFlight;
+                this.contextSaveInFlight = null;
+                this.setContextSaveStatus('Sem conexão · alteração guardada para tentar novamente.');
+            }
             this.ws = null;
             if (!this.wsManualClose && document.visibilityState !== 'hidden') {
                 if (this.wsReconnectTimer) clearTimeout(this.wsReconnectTimer);
@@ -351,6 +462,14 @@ class PainelEngine {
     }
 
     private send(msg: Record<string, unknown>): void {
+        if (this.contextual) {
+            if (msg.tipo === 'cena' || msg.tipo === 'frame') {
+                const scene = this.activeScene();
+                if (scene) this.queueContextSave(scene);
+                return;
+            }
+            if (msg.tipo !== 'auth' && msg.tipo !== 'pong') return;
+        }
         if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
     }
 
@@ -363,13 +482,55 @@ class PainelEngine {
     }
 
     private onMessage(msg: WebSocketMessage): void {
-        switch (msg.tipo) {
+        switch (msg.tipo as string) {
             case 'auth':
-                if (!msg.payload?.sucesso) this.toast('Erro', 'PIN inválido', 'error');
+                if (!msg.payload?.sucesso) {
+                    this.toast('Erro', 'PIN inválido', 'error');
+                    if (this.contextual && this.contextSaveQueue) {
+                        this.contextSaveFailed = true;
+                        this.setContextSaveStatus('PIN sem acesso. Tente novamente em Salvar cena ou volte à operação.');
+                    }
+                }
+                else this.flushContextSave();
                 break;
             case 'init':
-                this.state.cenas = msg.payload.cenas ?? [];
-                this.state.cenaAtivaId = msg.payload.cenaAtivaId ?? this.state.cenas[0]?.id ?? '';
+                if (this.contextual) {
+                    const receivedScenes = msg.payload.cenas ?? [];
+                    if (!this.contextInitialized) {
+                        this.state.cenas = receivedScenes;
+                        this.contextIsNew = false;
+                        this.contextNeedsCreation = this.contextSceneRequest === 'new';
+                        if (this.contextNeedsCreation) {
+                            this.state.cenaAtivaId = '';
+                            document.body.classList.add('context-creating-scene');
+                            (document.getElementById('context-create-scene') as HTMLButtonElement).hidden = false;
+                            (document.getElementById('context-scene-name') as HTMLInputElement).value = 'Abertura do evento';
+                            this.setContextSaveStatus('Dê um nome para criar uma cena reutilizável.');
+                        } else {
+                            const scene = this.state.cenas.find(c => c.id === this.contextSceneRequest);
+                            this.state.cenaAtivaId = scene?.id ?? '';
+                            if (!scene) document.body.classList.add('context-scene-unavailable');
+                        }
+                        this.contextInitialized = true;
+                    } else {
+                        const current = this.activeScene();
+                        const preserved = this.contextSaveQueue ?? this.contextSaveInFlight ?? current;
+                        this.state.cenas = receivedScenes;
+                        if (preserved) {
+                            const index = this.state.cenas.findIndex(scene => scene.id === preserved.id);
+                            if (index < 0) this.state.cenas.push(preserved);
+                            else this.state.cenas[index] = preserved;
+                            this.state.cenaAtivaId = preserved.id;
+                        }
+                    }
+                    const name = document.getElementById('context-scene-name') as HTMLInputElement;
+                    if (this.activeScene()) name.value = this.activeScene()!.nome;
+                    else if (!this.contextNeedsCreation) name.value = 'Cena não encontrada';
+                    this.updateContextBackHref();
+                } else {
+                    this.state.cenas = msg.payload.cenas ?? [];
+                    this.state.cenaAtivaId = msg.payload.cenaAtivaId ?? this.state.cenas[0]?.id ?? '';
+                }
                 if (msg.payload.resolucao) {
                     this.state.resolucao = msg.payload.resolucao;
                     this.canvasEl.style.aspectRatio = `${this.state.resolucao.width}/${this.state.resolucao.height}`;
@@ -383,6 +544,7 @@ class PainelEngine {
                 this.renderAll();
                 break;
             case 'cena': {
+                if (this.contextual) break;
                 const idx = this.state.cenas.findIndex(c => c.id === msg.payload.id);
                 if (idx !== -1) this.state.cenas[idx] = msg.payload;
                 else this.state.cenas.push(msg.payload);
@@ -392,6 +554,7 @@ class PainelEngine {
                 break;
             }
             case 'frame': {
+                if (this.contextual) break;
                 const scene = this.activeScene();
                 if (!scene) return;
                 const f = scene.frames.find(fr => fr.id === msg.payload.frameId);
@@ -415,6 +578,7 @@ class PainelEngine {
                 break;
             }
             case 'transicao': {
+                if (this.contextual) break;
                 if (msg.payload?.transicao) {
                     this.state.transicao = msg.payload.transicao;
                     this.updateTransitionBar();
@@ -425,10 +589,28 @@ class PainelEngine {
                 this.send({ tipo: 'pong', payload: {} });
                 break;
             case 'layout':
+                if (this.contextual) break;
                 if (msg.payload?.cena) {
                     const idx = this.state.cenas.findIndex(c => c.id === msg.payload.cena.id);
                     if (idx !== -1) this.state.cenas[idx] = msg.payload.cena;
                     this.renderAll();
+                }
+                break;
+            case 'scene_saved':
+                if (!this.contextual || !this.contextSaveInFlight || msg.payload?.id !== this.contextSaveInFlight.id) break;
+                this.contextSaveInFlight = null;
+                if (this.contextSaveQueue) this.flushContextSave();
+                else {
+                    this.setContextSaveStatus('Salvo. Disponível na prévia e no telão depois de colocar no ar.');
+                    if (this.contextReturnRequested) location.assign((document.getElementById('context-back') as HTMLAnchorElement).href);
+                }
+                break;
+            case 'error':
+                if (this.contextual && this.contextSaveInFlight) {
+                    this.contextSaveQueue = this.contextSaveQueue ?? this.contextSaveInFlight;
+                    this.contextSaveInFlight = null;
+                    this.contextReturnRequested = false;
+                    this.setContextSaveStatus(`Erro ao salvar: ${msg.payload?.message ?? msg.payload?.error ?? 'tente novamente em Salvar cena'}.`);
                 }
                 break;
         }
@@ -493,6 +675,12 @@ class PainelEngine {
 
     private bindKeyboard(): void {
         document.addEventListener('keydown', (e) => {
+            if (this.contextual && (e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.saveProject(); return; }
+            if (this.contextual && e.key === 'Escape') {
+                const activeTag = document.activeElement?.tagName.toLowerCase();
+                if (['input', 'textarea', 'select'].includes(activeTag ?? '') || (document.activeElement as HTMLElement | null)?.isContentEditable || document.querySelector('dialog[open], [role="dialog"], .res-modal-overlay.open')) return;
+                e.preventDefault(); this.contextDisplaySend?.('display', { mode: 'black' }); return;
+            }
             const tag = (document.activeElement?.tagName ?? '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
@@ -1145,6 +1333,9 @@ class PainelEngine {
             }
             case 'imagem': {
                 const s = this.createPropSection('Imagem');
+                if (this.contextual) s.appendChild(this.createTextInput('Arquivo ou URL', frame.fonte || '', (v) => {
+                    frame.fonte = v; this.renderCanvas(); this.pushFrame(frame);
+                }, '/uploads/banner.png ou https://…'));
                 s.appendChild(this.createSegmented('Ajuste', ['contain', 'cover', 'fill'], cfg.ajuste || 'cover', (v) => {
                     (frame.config as any).ajuste = v; this.renderCanvas(); this.pushFrame(frame);
                 }));
@@ -1753,6 +1944,7 @@ class PainelEngine {
     }
 
     private activateScene(id: string): void {
+        if (this.contextual) return;
         if (id === this.state.cenaAtivaId) return;
 
         const previousId = this.state.cenaAtivaId;
@@ -1811,6 +2003,14 @@ class PainelEngine {
 
     // ===== SAVE/LOAD =====
     private saveProject(): void {
+        if (this.contextual) {
+            const scene = this.activeScene();
+            if (scene) {
+                this.queueContextSave(scene);
+                this.setContextSaveStatus('Salvando cena…');
+            }
+            return;
+        }
         const data = {
             nome: 'Compositor Pro Project',
             data: new Date().toISOString(),

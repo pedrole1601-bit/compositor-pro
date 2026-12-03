@@ -13,7 +13,7 @@ if (role === 'projection') {
   const send = connect('projection', ({ state }) => {
     if (state) {
       document.body.dataset.fit = state.screens.projection.fit;
-      render(state.item, state.live, state.display, state.take, !resync);
+      render(state.item, state.live, state.display, state.take, !resync, state.sceneSource ?? null);
       showOverlay(state.display === 'black' ? null : state.overlay);
       resync = false;
     }

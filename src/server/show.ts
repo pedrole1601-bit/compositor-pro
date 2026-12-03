@@ -12,6 +12,7 @@ import { setupRundownRoutes } from './rundown-http.js';
 import { buildOverlay, setupQRTool } from './onair.js';
 import type { OnAirOverlay } from '../shared/onair.js';
 import { setupMediaConverter } from './media-converter.js';
+import type { Resolution, Scene } from '../shared/types.js';
 
 export function isLocal(req: IncomingMessage): boolean {
   const ip = req.socket.remoteAddress;
@@ -33,7 +34,7 @@ export function parseLibrary(value: unknown): ShowItem[] {
     validateLook(item.look);
     let lastBeat = 0;
     for (const slide of item.slides) {
-      if (!slide || typeof slide.text !== 'string' || !slide.text.trim() || slide.text.length > 700 ||
+      if (!slide || typeof slide.text !== 'string' || (!slide.text.trim() && item.kind !== 'cena') || slide.text.length > 700 ||
           typeof slide.label !== 'string' || slide.label.length > 60) {
         throw new Error('Use até 700 caracteres por bloco de texto.');
       }
@@ -62,6 +63,7 @@ function validateLook(look: Look): void {
       (look.accentColor !== undefined && (typeof look.accentColor !== 'string' || !/^#[\da-f]{6}$/i.test(look.accentColor))) ||
       (look.vignette !== undefined && !inRange(look.vignette, 0, 100)) ||
       (look.grain !== undefined && !inRange(look.grain, 0, 100)) ||
+      (look.sceneId !== undefined && (typeof look.sceneId !== 'string' || !/^[\w-]{1,80}$/.test(look.sceneId))) ||
       typeof look.video !== 'string' || (look.video !== '' && !/^\/uploads\/[\w.-]{1,220}\.(mp4|webm)$/i.test(look.video)) ||
       (look.background === 'video' && !look.video)) {
     throw new Error('Confira os ajustes do visual. Para usar Vídeo, escolha um arquivo MP4 ou WebM.');
@@ -90,8 +92,13 @@ function parseScreens(value: ScreenSettings): ScreenSettings {
 
 type Role = 'operator' | 'projection' | 'remote' | 'stage';
 type Display = ShowState['display'];
+interface SceneCatalog {
+  list(): Scene[];
+  get(id: string): Scene | null;
+  resolution(): Resolution;
+}
 
-export function setupShow(app: Express, server: Server, publicPath: string, dataPath: string, port: number) {
+export function setupShow(app: Express, server: Server, publicPath: string, dataPath: string, port: number, sceneCatalog?: SceneCatalog) {
   const file = path.join(dataPath, 'roteiro.json');
   const screenFile = path.join(dataPath, 'telas.json');
   const cueFile = path.join(dataPath, 'retomada.json');
@@ -128,6 +135,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   let take = 0;
   let display: Display = 'black';
   let transport: Transport | null = null;
+  let sceneProgram: { version: string; scene: Scene; resolution: Resolution } | null = null;
   let keys: { remote: string; stage: string } | null = null;
   let overlay: OnAirOverlay | null = null;
   let overlayEpoch = 0;
@@ -144,6 +152,17 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     if (!isLocal(req) && (!keys || (role !== 'remote' && role !== 'stage'))) return res.sendStatus(404);
     res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer')
       .set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'none'; object-src 'none'").sendFile(render(role));
+  });
+
+  app.get('/api/compositor/scene-preview/:id', (req, res) => {
+    if (!isLocal(req) || !sceneCatalog) return res.sendStatus(404);
+    const scene = sceneCatalog.get(req.params.id);
+    if (!scene) return res.sendStatus(404);
+    res.set('Cache-Control', 'no-store').json({ scene, resolution: sceneCatalog.resolution() });
+  });
+  app.get('/api/compositor/scene-program/:version', (req, res) => {
+    if (!isLocal(req) || !sceneProgram || req.params.version !== sceneProgram.version) return res.sendStatus(404);
+    res.set('Cache-Control', 'no-store').json({ scene: sceneProgram.scene, resolution: sceneProgram.resolution });
   });
 
   const pairedLinks = async () => {
@@ -176,6 +195,16 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     return adjacent(library.map(item => item.id === current.id ? current : item), live, step);
   }
 
+  function prepareSceneSource(item: ShowItem): typeof sceneProgram {
+    if (item.look.background !== 'cena') return null;
+    const id = item.look.sceneId;
+    if (!id) return null;
+    const scene = sceneCatalog?.get(id);
+    if (!scene) throw new Error(`A cena vinculada "${id}" não existe mais.`);
+    const version = randomBytes(18).toString('base64url');
+    return { version, scene: structuredClone(scene), resolution: structuredClone(sceneCatalog!.resolution()) };
+  }
+
   function saveLibrary(saved: ShowItem[], expectedRevision: number): void {
     if (expectedRevision !== revision) throw new Error('O roteiro mudou em outra janela. Confira a versão atual.');
     const validated = parseLibrary(saved);
@@ -203,6 +232,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     const followingItem = following?.id === liveItem?.id ? liveItem : itemAt(following);
     return {
       library: role === 'operator' ? library : [], revision, live, display, transport, item: liveItem, take,
+      ...((role === 'operator' || role === 'projection') ? { sceneSource: sceneProgram ? `/api/compositor/scene-program/${sceneProgram.version}` : null } : {}),
       screens: { ...screens, stages: role === 'operator' ? screens.stages : role === 'stage' ? screens.stages.filter(stage => stage.id === profile) : [] },
       next: following && followingItem ? { title: followingItem.title, slide: followingItem.slides[following.index] } : null,
       ...(role === 'operator' ? { recoveredLibrary, resume: !live && resume && itemAt(resume.cursor)?.slides[resume.cursor.index]?.text === resume.text ? resume.cursor : null } : {}),
@@ -227,7 +257,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
 
   function rememberCue(): void {
     const text = live && liveItem?.slides[live.index]?.text;
-    if (!live || !text) return;
+    if (!live || typeof text !== 'string') return;
     if (resume?.cursor.id === live.id && resume.cursor.index === live.index && resume.text === text) return;
     try {
       const checkpoint = { cursor: live, text };
@@ -307,7 +337,12 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
             if (msg.step !== -1 && msg.step !== 1) return;
             const next = adjacentLive(msg.step);
             if (!next) return;
-            if (next.id !== live?.id) liveItem = itemAt(next);
+            const nextItem = next.id !== live?.id ? itemAt(next) : liveItem;
+            const nextProgram = next.id !== live?.id && nextItem ? prepareSceneSource(nextItem) : null;
+            if (next.id !== live?.id) {
+              liveItem = nextItem;
+              sceneProgram = nextProgram;
+            }
             live = next;
             rememberCue();
             transport = null;
@@ -346,7 +381,10 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 let item = itemAt(msg.cursor);
                 const index = msg.cursor?.index;
                 if (!item || !Number.isInteger(index) || !item.slides[index]) return;
+                const candidate = msg.look !== undefined ? { ...item, look: msg.look } : item;
+                const nextProgram = prepareSceneSource(candidate);
                 if (msg.look !== undefined) item = saveLook(item, msg.look, msg.revision);
+                sceneProgram = nextProgram;
                 live = { id: item.id, index };
                 liveItem = item;
                 rememberCue();
@@ -410,7 +448,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
         }
         publish();
       } catch (error) {
-        if (sockets.get(client)?.role === 'operator') send(client, { error: error instanceof Error ? error.message : 'Comando inválido.' });
+        if (sockets.get(client)?.role === 'operator' || sockets.get(client)?.role === 'remote') {
+          send(client, { error: error instanceof Error ? error.message : 'Comando inválido.' });
+        }
       }
     });
   });
@@ -433,7 +473,14 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   return {
     isMediaUsed(name: string): boolean {
       const url = `/uploads/${name.toLowerCase()}`;
-      return library.some(item => item.look.video.toLowerCase() === url) || liveItem?.look.video.toLowerCase() === url;
+      const used = (value: unknown): boolean => {
+        if (typeof value === 'string') return value.toLowerCase().split(/[?#]/, 1)[0].endsWith(url);
+        if (Array.isArray(value)) return value.some(used);
+        if (value && typeof value === 'object') return Object.values(value).some(used);
+        return false;
+      };
+      return library.some(item => item.look.video.toLowerCase() === url) || liveItem?.look.video.toLowerCase() === url ||
+        (sceneCatalog?.list().some(scene => used(scene)) ?? false) || !!(sceneProgram && used(sceneProgram.scene));
     },
   };
 }

@@ -11,6 +11,7 @@ import express from 'express';
 import { WebSocket } from 'ws';
 import { parseLibrary, setupShow } from '../src/server/show.js';
 import { defaultScreens, demo } from '../src/shared/show.js';
+import type { Scene } from '../src/shared/types.js';
 
 test('valida texto, mídia e ordem das batidas antes de gravar', () => {
   const library = structuredClone(demo);
@@ -31,7 +32,11 @@ test('sincroniza projeção e dois retornos e restringe os comandos por função
   const app = express();
   const server = createServer(app);
   const clients: WebSocket[] = [];
-  setupShow(app, server, temp, temp, 47926);
+  const scene: Scene = { id: 'abertura', nome: 'Abertura', frames: [] };
+  setupShow(app, server, temp, temp, 47926, {
+    list: () => [scene], get: id => id === scene.id ? scene : null,
+    resolution: () => ({ width: 1920, height: 1080 }),
+  });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/show-live`;
@@ -123,6 +128,33 @@ test('sincroniza projeção e dois retornos e restringe os comandos por função
       assert.equal((await closed)[0], 1008);
       assert.equal(stageA.socket.readyState, WebSocket.OPEN);
     }
+
+    library.push({ id: 'evento', title: 'Abertura do evento', kind: 'cena', reference: '', bpm: 100,
+      slides: [{ label: '', text: '', beat: null }],
+      look: { ...library[0].look, background: 'cena', sceneId: scene.id },
+    });
+    operator.send('save', { library, revision: 2 });
+    await operator.wait(message => message.state?.revision === 3);
+    operator.send('cue', { cursor: { id: 'evento', index: 0 } });
+    const { state: published } = await projection.wait(message => message.state?.take === 4);
+    assert.match(published.sceneSource, /^\/api\/compositor\/scene-program\//);
+    assert.equal((await stageA.wait(message => message.state?.take === 4)).state.sceneSource, undefined);
+    const http = url.replace(/^ws:/, 'http:').replace('/show-live', '');
+    const getScene = async (route: string) => {
+      const response = await fetch(http + route);
+      assert.equal(response.status, 200);
+      return (await response.json()).scene.nome;
+    };
+    scene.nome = 'Abertura atualizada';
+    assert.equal(await getScene('/api/compositor/scene-preview/abertura'), 'Abertura atualizada');
+    assert.equal(await getScene(published.sceneSource), 'Abertura');
+    operator.send('cue', { cursor: { id: 'evento', index: 0 }, look: { ...library[2].look, sceneId: 'ausente' }, revision: 3 });
+    await operator.wait(message => message.error?.includes('ausente'));
+    assert.equal(await getScene(published.sceneSource), 'Abertura');
+    assert.equal(JSON.parse(readFileSync(path.join(temp, 'roteiro.json'), 'utf8'))[2].look.sceneId, scene.id);
+    operator.send('cue', { cursor: { id: 'evento', index: 0 } });
+    const republished = await projection.wait(message => message.state?.take === 5);
+    assert.equal(await getScene(republished.state.sceneSource), 'Abertura atualizada');
   } finally {
     for (const client of clients) client.terminate();
     await new Promise<void>(resolve => server.close(() => resolve()));

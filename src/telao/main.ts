@@ -40,6 +40,7 @@ class TelaoEngine {
     private isTransitioning = false;
     private transitionCleanup: (() => void) | null = null;
     private debug = false;
+    private silent = false;
 
     constructor() {
         this.root = document.getElementById('compositor-root')!;
@@ -52,15 +53,37 @@ class TelaoEngine {
 
         const urlParams = new URLSearchParams(location.search);
         if (urlParams.has('pin')) this.pin = urlParams.get('pin')!;
+        this.silent = urlParams.has('silent');
 
         this.updateScale();
         window.addEventListener('resize', () => this.updateScale());
+
+        const source = urlParams.get('render-scene');
+        if (source !== null) {
+            if (/^\/api\/compositor\/scene-(?:preview|program)\/[\w-]{1,80}$/.test(source)) void this.renderSnapshot(source);
+            return;
+        }
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && !this.ws) this.connectWS();
         });
 
         this.connectWS();
+    }
+
+    private async renderSnapshot(source: string): Promise<void> {
+        try {
+            const response = await fetch(source, { cache: 'no-store' });
+            if (!response.ok) return;
+            const { scene, resolution } = await response.json() as { scene: Scene; resolution: Resolution };
+            this.state.cenas = [scene];
+            this.state.cenaAtivaId = scene.id;
+            this.state.resolucao = resolution;
+            this.updateScale();
+            this.renderSceneDirect(scene);
+        } catch (error) {
+            console.error('[Telão] Erro ao carregar cena:', error);
+        }
     }
 
     // ===== SCALE =====
@@ -513,7 +536,7 @@ class TelaoEngine {
                     video.src = this.resolveUrl(frame.fonte);
                     video.style.objectFit = cfg.ajuste || 'cover';
                     video.loop = cfg.loop !== false;
-                    video.muted = cfg.mudo !== false;
+                    video.muted = this.silent || cfg.mudo !== false;
                     video.autoplay = true;
                     video.playsInline = true;
                     video.setAttribute('playsinline', '');
@@ -531,7 +554,7 @@ class TelaoEngine {
                 if (url) {
                     const iframe = document.createElement('iframe');
                     iframe.src = url;
-                    iframe.allow = 'autoplay';
+                    iframe.allow = this.silent ? "autoplay 'none'" : 'autoplay';
                     iframe.setAttribute('loading', 'eager');
                     container.appendChild(iframe);
                 } else {
@@ -643,7 +666,7 @@ class TelaoEngine {
                 if (frame.fonte) {
                     const iframe = document.createElement('iframe');
                     iframe.src = frame.fonte;
-                    iframe.allow = 'autoplay; fullscreen';
+                    iframe.allow = this.silent ? "autoplay 'none'" : 'autoplay; fullscreen';
                     iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms');
                     container.appendChild(iframe);
                 } else {

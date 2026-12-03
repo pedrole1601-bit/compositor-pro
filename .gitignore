@@ -14,4 +14,5 @@ telas.json
 telas.json.tmp
 compositor-config.json
 compositor-triggers.json
+compositor-scenes.json*
 release/

@@ -47,11 +47,17 @@ export function composition(root: HTMLElement, placeholder = '') {
   observer.observe(root);
   observer.observe(text);
 
-  const render = (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0, animate = true) => {
+  const render = (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0, animate = true, sceneSource?: string | null, silent = false) => {
     const look = item?.look;
     const slide = cursor && item?.slides[cursor.index];
     const procedural = look && Object.hasOwn(generated, look.background);
-    const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background;
+    let scene = '';
+    if (look?.background === 'cena' && display !== 'black') {
+      if (!look.sceneId) scene = '/';
+      else if (sceneSource === undefined) scene = `/api/compositor/scene-preview/${encodeURIComponent(look.sceneId)}`;
+      else scene = sceneSource ?? '';
+    }
+    const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background === 'cena' ? scene : look?.background;
     if ((media ?? '') !== mediaKey) {
       mediaKey = media ?? '';
       generator?.pause();
@@ -63,9 +69,9 @@ export function composition(root: HTMLElement, placeholder = '') {
         video.loop = video.muted = video.autoplay = video.playsInline = true;
         backdrop.append(video);
         void video.play().catch(() => {});
-      } else if (look?.background === 'cena') {
+      } else if (scene) {
         const frame = document.createElement('iframe');
-        frame.src = '/';
+        frame.src = scene === '/' ? scene : `/?${new URLSearchParams({ 'render-scene': scene, ...(silent || sceneSource === undefined ? { silent: '1' } : {}) })}`;
         frame.title = 'Cena do compositor';
         frame.tabIndex = -1;
         frame.setAttribute('aria-hidden', 'true');
@@ -86,7 +92,7 @@ export function composition(root: HTMLElement, placeholder = '') {
     }
     root.toggleAttribute('data-black', display === 'black' && (!!item || !placeholder));
     status.hidden = !!item || !placeholder;
-    const visible = !!slide && display === 'text';
+    const visible = !!item && !!slide && !!slide.text && display === 'text';
     const slideId = visible ? JSON.stringify([cursor, slide.text, item.id]) : '';
     const slideChanged = !!slideId && !!previousSlide && slideId !== previousSlide;
     const transitionDuration = look?.duration ?? 740;

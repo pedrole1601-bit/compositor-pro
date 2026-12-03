@@ -8,6 +8,7 @@ import { composition } from './composition.js';
 import { openProjection, screenControls } from './screens.js';
 import { createStudio } from './studio.js';
 import { setupToolbox } from './toolbox.js';
+import { setupScenes } from './scenes.js';
 
 const editor = element<HTMLDialogElement>('editor');
 const form = element<HTMLFormElement>('editor-form');
@@ -44,6 +45,9 @@ let midiInput: MIDIInput | undefined;
 let ticks = 0;
 let previewTake = 0;
 let recoveryAnnounced = false;
+const sceneReturn = new URLSearchParams(location.search);
+let returning = sceneReturn.has('item') && sceneReturn.has('slide');
+let openScenesAfterSave = false;
 
 const send = connect('operator', message => {
   if (message.saved) {
@@ -56,6 +60,7 @@ const send = connect('operator', message => {
   if (message.error) {
     saving = false;
     pendingSelection = null;
+    openScenesAfterSave = false;
     saveButton.disabled = false;
     if (element<HTMLDialogElement>('screens-dialog').open) screens.error(message.error);
     else if (editor.open) element('editor-error').textContent = message.error;
@@ -64,11 +69,30 @@ const send = connect('operator', message => {
   if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
   if (message.state) {
     state = message.state;
+    if (returning) {
+      returning = false;
+      const item = state.library.find(entry => entry.id === sceneReturn.get('item'));
+      const newScene = sceneReturn.get('cena');
+      studio.restore();
+      if (item) selection = { id: item.id, index: Number(sceneReturn.get('slide')) };
+      for (const name of ['item', 'slide', 'cena']) sceneReturn.delete(name);
+      const query = sceneReturn.toString();
+      // Keep the context out of future reloads after restoring it once.
+      history.replaceState(null, '', location.pathname + (query ? `?${query}` : ''));
+      render();
+      if (item && newScene && /^[\w-]{1,80}$/.test(newScene)) studio.useScene(newScene);
+      if (item) element('scenes').focus();
+      else notice('O item selecionado já não está no roteiro.');
+    }
     if (state.recoveredLibrary && !recoveryAnnounced) {
       recoveryAnnounced = true;
       notice('O roteiro anterior foi recuperado. Confira o conteúdo antes de projetar.');
     }
     render();
+    if (openScenesAfterSave && !saving) {
+      openScenesAfterSave = false;
+      scenes.open();
+    }
   }
   if (message.screensSaved) screens.saved();
   if (message.links) {
@@ -87,6 +111,7 @@ const send = connect('operator', message => {
   if (!connected && saving) {
     saving = false;
     pendingSelection = null;
+    openScenesAfterSave = false;
     if (editor.open) element('editor-error').textContent = 'Conexão interrompida. Confira o roteiro ao reconectar.';
   }
   if (!connected && element<HTMLDialogElement>('screens-dialog').open) screens.error('Conexão interrompida.');
@@ -96,8 +121,10 @@ const send = connect('operator', message => {
   }
   render();
 });
-const studio = createStudio(send, render, () => state.revision);
+const studio = createStudio(send, render, () => state.revision, () => scenes.open());
 const toolbox = setupToolbox(send, url => studio.useVideo(url));
+const scenes = setupScenes(studio.useScene, studio.save, studio.stash, render);
+void scenes.load();
 
 const screens = screenControls(() => state.screens, send, () => {
   const current = links[Number(selectAddress.value)] ?? links[0];
@@ -146,7 +173,7 @@ function render(replay = false): void {
       button.classList.toggle('is-live', state.live?.id === item.id);
       const marker = document.createElement('span');
       marker.className = 'marker';
-      marker.textContent = { letra: '♪', passagem: '§', aviso: '∙' }[item.kind];
+      marker.textContent = { letra: '♪', passagem: '§', aviso: '∙', cena: '▣' }[item.kind];
       marker.setAttribute('aria-hidden', 'true');
       const copy = document.createElement('span');
       const title = document.createElement('strong');
@@ -181,7 +208,7 @@ function render(replay = false): void {
       label.textContent = `${slide.label || `Slide ${index + 1}`}${slide.beat === null ? '' : ` · Batida ${slide.beat}`}`;
       const copy = document.createElement('span');
       copy.className = 'slide-copy';
-      copy.textContent = slide.text;
+      copy.textContent = slide.text || 'Visual da cena';
       button.append(label, copy);
       button.onclick = () => selectItem(item!.id, index);
       button.ondblclick = () => studio.take({ id: item!.id, index });
@@ -201,13 +228,17 @@ function render(replay = false): void {
   element('live-name').textContent = state.item?.title ?? '';
   element('live').closest<HTMLElement>('.monitor')!.dataset.display = state.display;
   if (replay) previewTake += 1;
-  drawPreview(studio.show(item ?? null, online), selection, 'text', previewTake);
-  drawLive(state.item, state.live, state.display, state.take);
+  const preview = studio.show(item ?? null, online);
+  drawPreview(preview, selection, 'text', previewTake);
+  drawLive(state.item, state.live, state.display, state.take, true, state.sceneSource ?? null, true);
+  const changingScene = !!item && studio.hasDraft() && (preview?.look.background === 'cena' || item.look.background === 'cena');
+  scenes.update(preview, selection, online, changingScene);
   toolbox.update(state, online);
 
   for (const button of [...buttons, ...modes, ...steps]) button.disabled = !online;
   element<HTMLButtonElement>('take').disabled ||= !selection;
   element<HTMLButtonElement>('edit').disabled ||= !selection;
+  element('edit').textContent = item?.kind === 'cena' ? 'Editar item' : 'Editar texto';
   clockButton.disabled ||= !state.item;
   element('resume-show').hidden = !online || !state.resume || (state.resume.id === selection?.id && state.resume.index === selection.index);
   if (state.transport?.source === 'clock') clockButton.textContent = 'Parar BPM';
@@ -223,20 +254,29 @@ function options(name: string, labels: Record<string, string>): void {
 }
 
 function draft(): ShowItem {
+  const kind = field('kind').value as ShowItem['kind'];
   const rawBeats = field('beats').value.split(',');
-  const slides: Slide[] = field('text').value.trim().split(/\n[\t ]*\n+/).filter(Boolean).map((block, index) => {
+  const slides: Slide[] = kind === 'cena' ? [{ label: '', text: '', beat: null }] : field('text').value.trim().split(/\n[\t ]*\n+/).filter(Boolean).map((block, index) => {
     const labeled = /^\[([^\]\n]+)\][\t ]*\n/.exec(block);
     return { label: labeled?.[1].trim() ?? '', text: block.slice(labeled?.[0].length ?? 0).trim(), beat: rawBeats[index]?.trim() ? Number(rawBeats[index]) : null };
   });
-  const look = state.library.find(item => item.id === editorId)?.look ?? defaultLook;
-  return { id: editorId, title: field('title').value.trim(), kind: field('kind').value as ShowItem['kind'], reference: field('reference').value.trim(), bpm: Number(field('bpm').value), slides, look };
+  const look = state.library.find(item => item.id === editorId)?.look ?? (kind === 'cena' ? { ...defaultLook, background: 'preto' as const, shade: 0 } : defaultLook);
+  return { id: editorId, title: field('title').value.trim(), kind, reference: kind === 'cena' ? '' : field('reference').value.trim(), bpm: Number(field('bpm').value), slides, look };
+}
+
+function kindFields(): void {
+  const visual = field('kind').value === 'cena';
+  element('item-reference').hidden = element('item-text-fields').hidden = visual;
+  element('scene-item-help').hidden = !visual;
+  field('text').required = !visual;
+  field('bpm').disabled = visual;
 }
 
 function openEditor(item?: ShowItem): void {
   editorId = item?.id ?? crypto.randomUUID();
   editorRevision = state.revision;
   form.reset();
-  element('editor-title').textContent = item ? 'Editar texto' : 'Novo item';
+  element('editor-title').textContent = item?.kind === 'cena' ? 'Editar item' : item ? 'Editar texto' : 'Novo item';
   element('editor-error').textContent = '';
   const index = state.library.findIndex(entry => entry.id === editorId);
   element('remove').hidden = !item;
@@ -248,6 +288,8 @@ function openEditor(item?: ShowItem): void {
   field('bpm').value = String(item?.bpm ?? 84);
   field('text').value = item?.slides.map(slide => (slide.label ? `[${slide.label}]\n` : '') + slide.text).join('\n\n') ?? '';
   field('beats').value = item?.slides.map(slide => slide.beat ?? '').join(', ') ?? '';
+  kindFields();
+  form.querySelector('details')!.open = false;
   editor.showModal();
 }
 
@@ -269,6 +311,7 @@ function confirm(title: string, message: string): Promise<boolean> {
 }
 
 options('kind', kinds);
+field('kind').onchange = kindFields;
 search.oninput = () => render();
 element('add').onclick = () => openEditor();
 element('edit').onclick = () => openEditor(state.library.find(item => item.id === selection?.id));
@@ -288,6 +331,7 @@ form.onsubmit = event => {
   if (index === -1) next.push(item);
   else next[index] = item;
   persist(next, editorRevision, { id: item.id, index: selection?.id === item.id ? selection.index : 0 });
+  if (saving && item.kind === 'cena' && index === -1) openScenesAfterSave = true;
 };
 function move(direction: -1 | 1): void {
   const index = state.library.findIndex(item => item.id === editorId);

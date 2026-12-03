@@ -16,7 +16,7 @@ export const generated = {
 };
 export const sources = { video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto' };
 export type Generated = keyof typeof generated;
-export const kinds = { letra: 'Letra', passagem: 'Passagem', aviso: 'Aviso' };
+export const kinds = { letra: 'Letra', passagem: 'Passagem', aviso: 'Aviso', cena: 'Cena' };
 
 export interface Slide {
   label: string;
@@ -39,6 +39,7 @@ export interface Look {
   accentColor?: string;
   vignette?: number;
   grain?: number;
+  sceneId?: string;
 }
 
 export interface ShowItem {
@@ -85,6 +86,7 @@ export interface ShowState {
   resume?: Cursor | null;
   recoveredLibrary?: boolean;
   overlay?: import('./onair.js').OnAirOverlay | null;
+  sceneSource?: string | null;
 }
 
 export const defaultLook: Look = {

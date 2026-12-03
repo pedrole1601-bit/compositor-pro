@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import multer from 'multer';
 import { validateMagicBytes } from './validators.js';
 import { isLocal, setupShow } from './show.js';
+import type { Frame, Resolution, Scene } from '../shared/types.js';
 import { exec } from 'child_process';
 import os from 'os';
 
@@ -80,8 +81,66 @@ const state: AppState = {
 // ── Persistência de triggers ──
 const triggersFile = path.join(dataPath, 'compositor-triggers.json');
 const configFile = path.join(dataPath, 'compositor-config.json');
+const scenesFile = path.join(dataPath, 'compositor-scenes.json');
+
+function parseResolution(value: any): Resolution {
+  if (!value || !Number.isInteger(value.width) || !Number.isInteger(value.height) ||
+      value.width < 1 || value.width > 10000 || value.height < 1 || value.height > 10000) {
+    throw new Error('Resolução de cena inválida.');
+  }
+  return { width: value.width, height: value.height };
+}
+
+function parseScenes(value: any): Scene[] {
+  if (!Array.isArray(value) || !value.length || value.length > 100) throw new Error('O projeto deve conter de 1 a 100 cenas.');
+  const ids = new Set<string>();
+  const scenes = value.map((scene: any) => {
+    if (!scene || typeof scene.id !== 'string' || !/^[\w-]{1,80}$/.test(scene.id) || ids.has(scene.id) ||
+        typeof scene.nome !== 'string' || !scene.nome.trim() || scene.nome.length > 120 ||
+        !Array.isArray(scene.frames) || scene.frames.length > 300) throw new Error('Confira os nomes e os frames das cenas.');
+    ids.add(scene.id);
+    const frameIds = new Set<string>();
+    const frames = scene.frames.map((frame: any) => {
+      if (!frame || typeof frame.id !== 'string' || !/^[\w-]{1,100}$/.test(frame.id) || frameIds.has(frame.id) ||
+          !['holyrics', 'video', 'imagem', 'camera', 'cor', 'relogio', 'contador', 'texto', 'url'].includes(frame.tipo) ||
+          typeof frame.nome !== 'string' || frame.nome.length > 120 || typeof frame.fonte !== 'string' || frame.fonte.length > 2000 ||
+          !frame.posicao || !['x', 'y', 'largura', 'altura'].every(key => Number.isFinite(frame.posicao[key])) ||
+          Math.abs(frame.posicao.x) > 10000 || Math.abs(frame.posicao.y) > 10000 || frame.posicao.largura < 0 || frame.posicao.largura > 10000 ||
+          frame.posicao.altura < 0 || frame.posicao.altura > 10000 || !Number.isInteger(frame.camada) ||
+          typeof frame.visivel !== 'boolean' || !frame.config || typeof frame.config !== 'object' || Array.isArray(frame.config) ||
+          (frame.bloqueado !== undefined && typeof frame.bloqueado !== 'boolean')) throw new Error('Confira os dados dos frames da cena.');
+      frameIds.add(frame.id);
+      return { id: frame.id, tipo: frame.tipo, nome: frame.nome, fonte: frame.fonte, posicao: { ...frame.posicao },
+        camada: frame.camada, visivel: frame.visivel, ...(frame.bloqueado !== undefined ? { bloqueado: frame.bloqueado } : {}), config: frame.config } as Frame;
+    });
+    return { id: scene.id, nome: scene.nome, frames, ...(scene.transicao ? { transicao: scene.transicao } : {}) };
+  });
+  if (JSON.stringify(scenes).length > 5_000_000) throw new Error('O projeto de cenas ficou grande demais.');
+  return scenes;
+}
+
+function persistScenes(scenes: unknown = state.cenas, resolution: unknown = state.resolucao): Scene[] {
+  const parsedScenes = parseScenes(scenes);
+  const data = { cenas: parsedScenes, resolucao: parseResolution(resolution) };
+  fs.mkdirSync(dataPath, { recursive: true });
+  const temp = `${scenesFile}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(data), { flush: true });
+  fs.renameSync(temp, scenesFile);
+  return parsedScenes;
+}
 
 function loadPersistedData(): void {
+  try {
+    const data = JSON.parse(fs.readFileSync(scenesFile, 'utf8'));
+    const cenas = parseScenes(data.cenas);
+    const resolucao = parseResolution(data.resolucao);
+    state.cenas = cenas;
+    state.resolucao = resolucao;
+    state.cenaAtivaId = state.cenas[0].id;
+    console.log(`[Cenas] ${state.cenas.length} cena(s) carregada(s)`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[Cenas] Projeto salvo inválido; usando cenas iniciais.');
+  }
   try {
     if (fs.existsSync(triggersFile)) {
       const data = JSON.parse(fs.readFileSync(triggersFile, 'utf-8'));
@@ -141,7 +200,11 @@ const upload = multer({
 });
 
 // ── Middlewares ──
-const show = setupShow(app, httpServer, publicPath, dataPath, HTTP_PORT);
+const show = setupShow(app, httpServer, publicPath, dataPath, HTTP_PORT, {
+  list: () => state.cenas,
+  get: id => state.cenas.find(scene => scene.id === id) ?? null,
+  resolution: () => state.resolucao,
+});
 httpServer.on('upgrade', (req, socket, head) => {
   if (req.url !== '/legacy-live') return;
   if ((desktop && !isLocal(req)) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return socket.destroy();
@@ -508,8 +571,13 @@ app.post('/api/cena', (req, res) => {
 app.post('/api/cenas', (req, res) => {
   const { cenas } = req.body;
   if (Array.isArray(cenas) && cenas.length > 0) {
-    state.cenas = cenas;
-    state.cenaAtivaId = cenas[0].id;
+    try {
+      const parsed = persistScenes(cenas);
+      state.cenas = parsed;
+      state.cenaAtivaId = parsed[0].id;
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : 'Projeto de cenas inválido.' });
+    }
     broadcast({ tipo: 'init', payload: { ...state } });
     res.json({ sucesso: true });
   } else {
@@ -519,11 +587,14 @@ app.post('/api/cenas', (req, res) => {
 
 app.post('/api/frame', (req, res) => {
   const { frameId, ...dados } = req.body;
-  const cena = getCenaAtiva();
+  const candidate = structuredClone(state.cenas);
+  const cena = candidate.find((scene: any) => scene.id === state.cenaAtivaId) || candidate[0];
   if (cena) {
     const frame = cena.frames.find((f: any) => f.id === frameId);
     if (frame) {
       Object.assign(frame, dados);
+      try { state.cenas = persistScenes(candidate); }
+      catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível salvar o frame.' }); }
       broadcast({ tipo: 'frame', payload: { frameId, dados: frame } });
       return res.json({ sucesso: true });
     }
@@ -533,11 +604,14 @@ app.post('/api/frame', (req, res) => {
 
 app.post('/api/frame/visibilidade', (req, res) => {
   const { frameId, visivel } = req.body;
-  const cena = getCenaAtiva();
+  const candidate = structuredClone(state.cenas);
+  const cena = candidate.find((scene: any) => scene.id === state.cenaAtivaId) || candidate[0];
   if (cena) {
     const frame = cena.frames.find((f: any) => f.id === frameId);
     if (frame) {
       frame.visivel = visivel;
+      try { state.cenas = persistScenes(candidate); }
+      catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível salvar o frame.' }); }
       broadcast({ tipo: 'frame', payload: { frameId, dados: frame } });
       return res.json({ sucesso: true });
     }
@@ -563,7 +637,7 @@ app.get('/api/midias', (_req, res) => {
 
 app.delete('/api/midias/:nome', (req, res) => {
   const filename = path.basename(req.params.nome as string);
-  if (show.isMediaUsed(filename)) return res.status(409).json({ error: 'O arquivo é usado no roteiro ou no telão.' });
+  if (show.isMediaUsed(filename)) return res.status(409).json({ error: 'O arquivo é usado no roteiro, em uma cena salva ou no telão.' });
   const filePath = path.join(uploadsDir, filename);
   if (fs.existsSync(filePath)) {
     fs.unlinkSync(filePath);
@@ -660,11 +734,13 @@ interface WsClient extends WebSocket {
   isAlive?: boolean;
   authenticated?: boolean;
   clientType?: string;
+  local?: boolean;
 }
 
-wss.on('connection', (ws: WsClient) => {
+wss.on('connection', (ws: WsClient, req) => {
   ws.isAlive = true;
   ws.authenticated = false;
+  ws.local = isLocal(req);
 
   console.log('[WS] Novo cliente conectado');
 
@@ -721,7 +797,14 @@ function handleWsMessage(sender: WsClient, msg: any) {
   switch (msg.tipo) {
     case 'resolucao': {
       if (msg.payload?.resolucao) {
-        state.resolucao = msg.payload.resolucao;
+        try {
+          const resolution = parseResolution(msg.payload.resolucao);
+          state.cenas = persistScenes(state.cenas, resolution);
+          state.resolucao = resolution;
+        } catch (error) {
+          sender.send(JSON.stringify({ tipo: 'error', payload: { error: error instanceof Error ? error.message : 'Resolução inválida.' } }));
+          return;
+        }
         broadcast({ tipo: 'resolucao', payload: { resolucao: state.resolucao } });
       }
       break;
@@ -739,17 +822,43 @@ function handleWsMessage(sender: WsClient, msg: any) {
       const payload = msg.payload;
       if (!payload || !payload.id) return;
 
+      if (payload._edicao === true) {
+        if (!sender.local) {
+          sender.send(JSON.stringify({ tipo: 'error', payload: { error: 'Edição de cenas disponível apenas localmente.' } }));
+          return;
+        }
+        try {
+          const clean = { ...payload };
+          delete clean._edicao;
+          delete clean._transicao;
+          delete clean._previousCenaId;
+          const index = state.cenas.findIndex(scene => scene.id === clean.id);
+          const candidate = [...state.cenas];
+          if (index >= 0) candidate[index] = clean;
+          else candidate.push(clean);
+          const parsed = persistScenes(candidate);
+          state.cenas = parsed;
+          sender.send(JSON.stringify({ tipo: 'scene_saved', payload: { id: clean.id } }));
+        } catch (error) {
+          sender.send(JSON.stringify({ tipo: 'error', payload: { error: error instanceof Error ? error.message : 'Não foi possível salvar a cena.' } }));
+        }
+        return;
+      }
+
+      const clean = { ...payload };
+      delete clean._transicao;
+      delete clean._previousCenaId;
       const idx = state.cenas.findIndex((c) => c.id === payload.id);
-      if (idx !== -1) {
-        const clean = { ...payload };
-        delete clean._transicao;
-        delete clean._previousCenaId;
-        state.cenas[idx] = clean;
-      } else {
-        const clean = { ...payload };
-        delete clean._transicao;
-        delete clean._previousCenaId;
-        state.cenas.push(clean);
+      const candidate = [...state.cenas];
+      if (idx !== -1) candidate[idx] = clean;
+      else candidate.push(clean);
+      try {
+        const parsed = persistScenes(candidate);
+        state.cenas = parsed;
+      }
+      catch (error) {
+        sender.send(JSON.stringify({ tipo: 'error', payload: { error: error instanceof Error ? error.message : 'Não foi possível salvar as cenas.' } }));
+        return;
       }
       state.cenaAtivaId = payload.id;
 
@@ -765,7 +874,15 @@ function handleWsMessage(sender: WsClient, msg: any) {
       if (cena) {
         const frame = cena.frames.find((f: any) => f.id === frameId);
         if (frame && dados) {
-          Object.assign(frame, dados);
+          const candidate = structuredClone(state.cenas);
+          const nextScene = candidate.find((scene: any) => scene.id === cena.id)!;
+          const nextFrame = nextScene.frames.find((f: any) => f.id === frameId)!;
+          Object.assign(nextFrame, dados);
+          try { state.cenas = persistScenes(candidate); }
+          catch (error) {
+            sender.send(JSON.stringify({ tipo: 'error', payload: { error: error instanceof Error ? error.message : 'Não foi possível salvar o frame.' } }));
+            return;
+          }
         }
       }
 
@@ -779,7 +896,14 @@ function handleWsMessage(sender: WsClient, msg: any) {
 
       const cena = getCenaAtiva();
       if (cena) {
-        cena.frames = cena.frames.filter((f: any) => f.id !== frameId);
+        const candidate = structuredClone(state.cenas);
+        const nextScene = candidate.find((scene: any) => scene.id === cena.id)!;
+        nextScene.frames = nextScene.frames.filter((f: any) => f.id !== frameId);
+        try { state.cenas = persistScenes(candidate); }
+        catch (error) {
+          sender.send(JSON.stringify({ tipo: 'error', payload: { error: error instanceof Error ? error.message : 'Não foi possível salvar a cena.' } }));
+          return;
+        }
       }
 
       broadcastExcept(sender, msg);
