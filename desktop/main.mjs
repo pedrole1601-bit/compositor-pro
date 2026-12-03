@@ -17,6 +17,7 @@ function createWindow(options, route) {
     },
   });
   const contents = win.webContents;
+  if (route.startsWith('/espelho')) contents.setAudioMuted(true);
   const rejectForeignNavigation = (event, url) => {
     if (new URL(url).origin !== base) event.preventDefault();
   };
@@ -25,7 +26,7 @@ function createWindow(options, route) {
   contents.setWindowOpenHandler(({ url }) => {
     const destination = new URL(url);
     if (destination.origin === base) {
-      if (['/projecao', '/', '/palco'].includes(destination.pathname)) openOutput(destination);
+      if (['/projecao', '/', '/palco', '/espelho'].includes(destination.pathname)) openOutput(destination);
     }
     return { action: 'deny' };
   });
@@ -43,8 +44,9 @@ function createWindow(options, route) {
 
 function openOutput(url) {
   const stage = url.pathname === '/palco';
+  const mirror = url.pathname === '/espelho';
   const profile = url.searchParams.get('retorno') || 'principal';
-  const key = stage ? `stage:${profile}` : 'projection';
+  const key = stage ? `stage:${profile}` : mirror ? 'mirror' : 'projection';
   if (!/^[\w-]{1,80}$/.test(profile) || outputs.size >= 16 && !outputs.has(key)) return;
   const monitor = url.searchParams.get('monitor') || (stage ? 'window' : 'auto');
   const fullscreen = url.searchParams.get('telaCheia') !== '0' && (url.searchParams.has('telaCheia') || !stage);

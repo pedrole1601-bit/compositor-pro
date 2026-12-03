@@ -4,6 +4,7 @@
  */
 
 export type FrameType =
+  | 'telao'
   | 'holyrics'
   | 'video'
   | 'imagem'

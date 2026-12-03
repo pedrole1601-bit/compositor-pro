@@ -19,7 +19,7 @@ import type {
 const uid = (): string => crypto.randomUUID?.() ?? Math.random().toString(36).slice(2, 11);
 
 const ICON_MAP: Record<string, string> = {
-    holyrics: 'monitor', video: 'play-circle', imagem: 'image', camera: 'camera',
+    telao: 'monitor', holyrics: 'monitor', video: 'play-circle', imagem: 'image', camera: 'camera',
     cor: 'palette', relogio: 'clock', contador: 'timer', texto: 'type', url: 'globe',
 };
 
@@ -979,10 +979,21 @@ class PainelEngine {
                 }
                 break;
             }
-            case 'holyrics':
-                container.style.backgroundColor = '';
-                this.setPlaceholder(container, 'monitor', frame.fonte ? 'Holyrics' : 'Config. URL');
+            case 'telao':
+            case 'holyrics': {
+                if (!container.querySelector('.telao-preview')) {
+                    clearChildren(container);
+                    const view = document.createElement('iframe');
+                    view.className = 'telao-preview';
+                    view.src = '/espelho';
+                    view.title = 'Prévia do telão ao vivo';
+                    view.tabIndex = -1;
+                    view.allow = 'autoplay';
+                    view.style.cssText = 'width:100%;height:100%;border:0;pointer-events:none';
+                    container.append(view);
+                }
                 break;
+            }
             case 'camera': {
                 container.style.backgroundColor = '#111';
                 // Show live camera preview in panel
@@ -1221,7 +1232,7 @@ class PainelEngine {
         badgeRow.style.cssText = 'display:flex;align-items:center;gap:6px;';
         const badge = document.createElement('span');
         badge.className = `badge-type type-${frame.tipo}`;
-        badge.textContent = frame.tipo.toUpperCase();
+        badge.textContent = frame.tipo === 'holyrics' || frame.tipo === 'telao' ? 'TELÃO' : frame.tipo.toUpperCase();
         badgeRow.appendChild(badge);
         const idSpan = document.createElement('span');
         idSpan.style.cssText = 'font-size:10px;color:var(--text-disabled);font-family:var(--font-mono);cursor:pointer;';
@@ -1309,14 +1320,10 @@ class PainelEngine {
         const cfg = (frame.config || {}) as any;
 
         switch (frame.tipo) {
-            case 'holyrics': {
-                const s = this.createPropSection('Holyrics');
-                s.appendChild(this.createTextInput('Endpoint URL', frame.fonte || '', (v) => {
-                    frame.fonte = v; this.pushFrame(frame);
-                }, 'http://192.168.1.x:7777/text'));
-                this.propPanel.appendChild(s);
+            case 'telao':
+            case 'holyrics':
+                this.propPanel.appendChild(this.createPropSection('Telão'));
                 break;
-            }
             case 'video': {
                 const s = this.createPropSection('Vídeo');
                 s.appendChild(this.createSegmented('Ajuste', ['contain', 'cover', 'fill'], cfg.ajuste || 'cover', (v) => {
@@ -1867,7 +1874,7 @@ class PainelEngine {
             contador: { config: { opacity: 1, borderRadius: 0, borderWidth: 0, borderColor: '#ffffff', horaAlvo: '', corTexto: '#ffffff', fontSize: 48 } },
             video: { config: { opacity: 1, borderRadius: 0, borderWidth: 0, borderColor: '#ffffff', ajuste: 'cover', loop: true, mudo: true } },
             imagem: { config: { opacity: 1, borderRadius: 0, borderWidth: 0, borderColor: '#ffffff', ajuste: 'cover' } },
-            holyrics: { fonte: '', config: { opacity: 1, borderRadius: 0, borderWidth: 0, borderColor: '#ffffff' } },
+            telao: { fonte: '', config: { opacity: 1, borderRadius: 0, borderWidth: 0, borderColor: '#ffffff' } },
             camera: { config: { opacity: 1, borderRadius: 0, borderWidth: 0, borderColor: '#ffffff', deviceId: undefined } },
             url: { fonte: '', config: { opacity: 1, borderRadius: 0, borderWidth: 0, borderColor: '#ffffff' } },
         };

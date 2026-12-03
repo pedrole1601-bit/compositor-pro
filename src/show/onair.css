@@ -15,5 +15,14 @@
 .onair-qr img { width: min(29cqw, 44cqh); aspect-ratio: 1; display: block; background: #fff; }
 .onair-qr .onair-copy strong { font-size: 3.45cqh; }
 .onair-qr .onair-copy p { font-size: 2.8cqh; }
+.onair-timer { min-width: 34cqw; padding: 2cqh 2.5cqw; justify-items: center; text-align: center; }
+.onair-time { font: 750 10cqh/1 ui-monospace, monospace; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.onair-score { display: flex; align-items: stretch; gap: 2cqw; }
+.onair-score > div { display: grid; justify-items: center; gap: .3em; min-width: 12cqw; }
+.onair-score span { font-size: 2.6cqh; }
+.onair-score strong { font-size: 7cqh; font-variant-numeric: tabular-nums; }
+.onair-testscreen { width: min(78cqw, 75cqh); max-width: none; padding: 1.5cqh; }
+.onair-test-chart { position: relative; width: 100%; aspect-ratio: 16 / 9; display: grid; grid-template-columns: repeat(8, 1fr); overflow: hidden; }
+.onair-test-cross { position: absolute; left: 50%; top: 50%; width: 10%; height: 10%; transform: translate(-50%, -50%); border: .35cqw solid white; border-radius: 50%; box-shadow: 0 0 0 .25cqw #111; }
 @keyframes onair-from { from { opacity: 0; transform: translateY(.9cqh); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .onair-card { animation: none; } }

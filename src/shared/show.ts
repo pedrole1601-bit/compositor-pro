@@ -87,6 +87,7 @@ export interface ShowState {
   recoveredLibrary?: boolean;
   overlay?: import('./onair.js').OnAirOverlay | null;
   sceneSource?: string | null;
+  videoStartedAt?: number | null;
 }
 
 export const defaultLook: Look = {

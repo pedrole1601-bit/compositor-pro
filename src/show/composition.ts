@@ -1,6 +1,7 @@
 import type { Cursor, ShowItem, ShowState } from '../shared/show.js';
 import { generated } from '../shared/show.js';
 import { generatedBackground } from './background.js';
+import { alignVideo } from './media-time.js';
 
 export function composition(root: HTMLElement, placeholder = '') {
   const backdrop = document.createElement('div');
@@ -19,6 +20,7 @@ export function composition(root: HTMLElement, placeholder = '') {
   let textKey = '';
   let scale = 1;
   let video: HTMLVideoElement | undefined;
+  let videoStartedAt: number | null | undefined;
   let generator: ReturnType<typeof generatedBackground> | undefined;
   let outgoing: HTMLElement | null = null;
   let outgoingTimer = 0;
@@ -47,7 +49,8 @@ export function composition(root: HTMLElement, placeholder = '') {
   observer.observe(root);
   observer.observe(text);
 
-  const render = (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0, animate = true, sceneSource?: string | null, silent = false) => {
+  const render = (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0, animate = true,
+    sceneSource?: string | null, options: { silent?: boolean; excludeTelao?: boolean; videoStartedAt?: number | null } = {}) => {
     const look = item?.look;
     const slide = cursor && item?.slides[cursor.index];
     const procedural = look && Object.hasOwn(generated, look.background);
@@ -58,6 +61,7 @@ export function composition(root: HTMLElement, placeholder = '') {
       else scene = sceneSource ?? '';
     }
     const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background === 'cena' ? scene : look?.background;
+    videoStartedAt = options.videoStartedAt;
     if ((media ?? '') !== mediaKey) {
       mediaKey = media ?? '';
       generator?.pause();
@@ -67,11 +71,13 @@ export function composition(root: HTMLElement, placeholder = '') {
         video = document.createElement('video');
         video.src = look.video;
         video.loop = video.muted = video.autoplay = video.playsInline = true;
+        const node = video;
+        node.addEventListener('loadedmetadata', () => { if (video === node) alignVideo(node, videoStartedAt); }, { once: true });
         backdrop.append(video);
         void video.play().catch(() => {});
       } else if (scene) {
         const frame = document.createElement('iframe');
-        frame.src = scene === '/' ? scene : `/?${new URLSearchParams({ 'render-scene': scene, ...(silent || sceneSource === undefined ? { silent: '1' } : {}) })}`;
+        frame.src = `/?${new URLSearchParams({ ...(scene === '/' ? {} : { 'render-scene': scene }), ...(options.silent || sceneSource === undefined ? { silent: '1' } : {}), ...(options.excludeTelao ? { 'exclude-telao': '1' } : {}) })}`;
         frame.title = 'Cena do compositor';
         frame.tabIndex = -1;
         frame.setAttribute('aria-hidden', 'true');
@@ -87,7 +93,10 @@ export function composition(root: HTMLElement, placeholder = '') {
       root.style.setProperty('--shade', `${look.shade / 100}`);
       root.style.setProperty('--reveal', `${look.duration}ms`);
       scale = look.size / 100;
-      if (video) video.playbackRate = look.speed;
+      if (video) {
+        video.playbackRate = look.speed;
+        alignVideo(video, videoStartedAt);
+      }
       if (procedural) generator?.update(look, display !== 'black');
     }
     root.toggleAttribute('data-black', display === 'black' && (!!item || !placeholder));

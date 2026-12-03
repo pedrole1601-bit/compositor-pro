@@ -17,6 +17,7 @@ export default defineConfig({
         painel: resolve(__dirname, 'src/painel/painel.html'),
         apresentar: resolve(__dirname, 'src/show/operator.html'),
         projecao: resolve(__dirname, 'src/show/projection.html'),
+        espelho: resolve(__dirname, 'src/show/mirror.html'),
         controle: resolve(__dirname, 'src/show/remote.html'),
         palco: resolve(__dirname, 'src/show/stage.html'),
       },

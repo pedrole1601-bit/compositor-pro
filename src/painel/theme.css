@@ -64,7 +64,7 @@ body > header .btn-open-telao { font-family: var(--ui-font); border-radius: 7px;
 .contextual-editor #btn-load,
 .contextual-editor #btn-open-external { display: none !important; }
 .contextual-editor .context-guide { display: block; }
-.contextual-editor .sources-grid .source-card:not([data-tipo="texto"]):not([data-tipo="cor"]):not([data-tipo="imagem"]) { display: none; }
+.contextual-editor .sources-grid .source-card:not([data-tipo="texto"]):not([data-tipo="cor"]):not([data-tipo="imagem"]):not([data-tipo="telao"]) { display: none; }
 .contextual-editor #btn-save span { font-size: 0; }
 .contextual-editor #btn-save span::after { content: 'Salvar cena'; font-size: 12px; }
 body.context-creating-scene main, body.context-creating-scene .status-bar,

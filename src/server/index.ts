@@ -102,7 +102,7 @@ function parseScenes(value: any): Scene[] {
     const frameIds = new Set<string>();
     const frames = scene.frames.map((frame: any) => {
       if (!frame || typeof frame.id !== 'string' || !/^[\w-]{1,100}$/.test(frame.id) || frameIds.has(frame.id) ||
-          !['holyrics', 'video', 'imagem', 'camera', 'cor', 'relogio', 'contador', 'texto', 'url'].includes(frame.tipo) ||
+          !['telao', 'holyrics', 'video', 'imagem', 'camera', 'cor', 'relogio', 'contador', 'texto', 'url'].includes(frame.tipo) ||
           typeof frame.nome !== 'string' || frame.nome.length > 120 || typeof frame.fonte !== 'string' || frame.fonte.length > 2000 ||
           !frame.posicao || !['x', 'y', 'largura', 'altura'].every(key => Number.isFinite(frame.posicao[key])) ||
           Math.abs(frame.posicao.x) > 10000 || Math.abs(frame.posicao.y) > 10000 || frame.posicao.largura < 0 || frame.posicao.largura > 10000 ||

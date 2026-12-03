@@ -109,11 +109,12 @@
           <div id="item-text-fields">
             <label>Texto dos slides<textarea name="text" rows="8" required aria-describedby="text-help" placeholder="[Verso 1]&#10;Primeira linha&#10;Segunda linha&#10;&#10;[Refrão]&#10;…"></textarea></label>
             <p id="text-help" class="hint">Separe os slides com uma linha em branco. Use <code>[Refrão]</code> para nomear um bloco.</p>
+            <button id="read-text" type="button">Carregar .txt</button><input id="text-file" type="file" accept=".txt,text/plain" hidden>
             <details class="item-tempo"><summary>Sincronia de banda</summary><div class="fields tempo"><label>BPM<input name="bpm" type="number" min="30" max="250" required></label><label>Batida de cada slide<input name="beats" placeholder="1, 9, 17" aria-describedby="beats-help"></label></div><p id="beats-help" class="hint">Use vírgulas. Deixe uma posição vazia para pular a marcação de um slide.</p></details>
           </div>
         </section>
       </div>
-      <footer class="dialog-actions"><button type="button" id="remove" class="danger">Excluir do roteiro</button><div class="spacer"></div><button type="button" id="move-up">Subir</button><button type="button" id="move-down">Descer</button><button id="save" class="primary" type="submit">Salvar item</button></footer>
+      <footer class="dialog-actions"><button type="button" id="remove" class="danger">Excluir do roteiro</button><button type="button" id="duplicate">Duplicar item</button><div class="spacer"></div><button type="button" id="move-up">Subir</button><button type="button" id="move-down">Descer</button><button id="save" class="primary" type="submit">Salvar item</button></footer>
       <p id="editor-error" class="dialog-error" role="alert"></p>
     </form>
   </dialog>
@@ -140,7 +141,7 @@
         <section aria-labelledby="stage-title"><div class="section-top"><h3 id="stage-title">Retornos de palco</h3><button type="button" id="add-stage">+ Adicionar retorno</button></div><div id="stage-profiles"></div></section>
       </div>
       <p id="screens-status" class="dialog-error" role="status"></p>
-      <footer class="dialog-actions"><button type="button" id="refresh-monitors">Atualizar monitores</button><div class="spacer"></div><button id="save-screens" type="submit" class="primary">Salvar telas</button></footer>
+      <footer class="dialog-actions"><button type="button" id="refresh-monitors">Atualizar monitores</button><a class="button" href="/espelho?monitor=window&amp;telaCheia=0" target="compositor-espelho" rel="noopener">Abrir espelho mudo ↗</a><div class="spacer"></div><button id="save-screens" type="submit" class="primary">Salvar telas</button></footer>
     </form>
   </dialog>
   <template id="stage-template">
@@ -154,7 +155,7 @@
   <dialog id="prepare-dialog" aria-labelledby="prepare-title">
     <header class="dialog-head"><h2 id="prepare-title">Verificação do roteiro</h2><button data-close="prepare-dialog" class="icon-button" aria-label="Fechar">×</button></header>
     <div class="pair-body"><p id="prepare-status" role="status"></p><ul id="prepare-details" hidden></ul></div>
-    <footer class="dialog-actions"><button id="backup-json">Só roteiro (JSON)</button><button id="backup-package" class="primary" disabled>Exportar com vídeos</button></footer>
+    <footer class="dialog-actions"><button id="backup-text">Roteiro para leitura (.txt)</button><button id="backup-json">Só roteiro (JSON)</button><button id="backup-package" class="primary" disabled>Exportar com vídeos</button></footer>
   </dialog>
   <p id="notice" class="notice" role="status" hidden></p>
   <script type="module" src="./operator.ts"></script>

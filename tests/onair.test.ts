@@ -12,6 +12,27 @@ import { WebSocket } from 'ws';
 import { demo } from '../src/shared/show.js';
 import type { ShowState } from '../src/shared/show.js';
 import { setupShow } from '../src/server/show.js';
+import { buildOverlay } from '../src/server/onair.js';
+
+test('constrói relógio, cronômetro, placar e mira como sobreposições persistentes', async () => {
+  const beforeStart = Date.now();
+  const countdown = await buildOverlay({ type: 'timer', title: 'Intervalo', body: '', position: 'center', seconds: 90, timerMode: 'countdown', running: true, elapsedMs: 12500 });
+  assert.equal(countdown.expiresAt, null);
+  assert.ok(countdown.startedAt && countdown.startedAt >= beforeStart && countdown.startedAt <= Date.now());
+  assert.equal(countdown.elapsedMs, 12500);
+  const paused = await buildOverlay({ type: 'timer', title: 'Tempo', body: '', position: 'center', seconds: 300, timerMode: 'stopwatch', running: false, elapsedMs: 60000 });
+  assert.equal(paused.startedAt, null);
+  assert.equal(paused.running, false);
+  const clock = await buildOverlay({ type: 'timer', title: 'Hora local', body: '', position: 'center', seconds: 0, timerMode: 'clock', running: true, elapsedMs: 0 });
+  assert.equal(clock.timerMode, 'clock');
+  const score = await buildOverlay({ type: 'score', title: '', body: '', position: 'lower', seconds: 0, teamA: 'Azul', teamB: 'Ouro', scoreA: 2, scoreB: 1 });
+  assert.equal(score.scoreA, 2);
+  assert.equal(score.expiresAt, null);
+  const chart = await buildOverlay({ type: 'testscreen', title: 'Enquadramento', body: '', position: 'center', seconds: 0 });
+  assert.equal(chart.type, 'testscreen');
+  await assert.rejects(buildOverlay({ type: 'timer', title: 'Tempo', body: '', position: 'center', seconds: 300, timerMode: 'countdown', running: true, elapsedMs: -1 }));
+  await assert.rejects(buildOverlay({ type: 'score', title: '', body: '', position: 'lower', seconds: 0, teamA: '', teamB: 'Ouro', scoreA: 0, scoreB: 0 }));
+});
 
 test('exibe aviso e QR independentemente da letra, limpa no blackout e expira avisos', { timeout: 15000 }, async () => {
   const folder = await mkdtemp(path.join(tmpdir(), 'compositor-onair-'));

@@ -8,6 +8,7 @@ export function mountOnAir(parent: HTMLElement) {
   parent.append(layer);
   let current: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let tick: ReturnType<typeof setInterval> | undefined;
   const resize = new ResizeObserver(syncSafeArea);
 
   function unreserve(): void {
@@ -31,6 +32,7 @@ export function mountOnAir(parent: HTMLElement) {
     if (overlay?.id === current) return;
     current = overlay?.id;
     clearTimeout(timer);
+    clearInterval(tick);
     resize.disconnect();
     layer.replaceChildren();
     layer.hidden = !overlay || (overlay.expiresAt !== null && overlay.expiresAt <= Date.now());
@@ -60,6 +62,43 @@ export function mountOnAir(parent: HTMLElement) {
       card.append(copy);
     }
     layer.append(card);
+    if (overlay.type === 'timer') {
+      const readout = document.createElement('strong');
+      readout.className = 'onair-time';
+      card.append(readout);
+      const renderTime = () => {
+        const now = Date.now();
+        if (overlay.timerMode === 'clock') readout.textContent = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now);
+        else {
+          const elapsed = (overlay.elapsedMs ?? 0) + (overlay.running && overlay.startedAt ? Math.max(0, now - overlay.startedAt) : 0);
+          const ms = overlay.timerMode === 'countdown' ? Math.max(0, (overlay.seconds ?? 0) * 1000 - elapsed) : elapsed;
+          const total = Math.floor(ms / 1000);
+          readout.textContent = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+        }
+      };
+      renderTime();
+      tick = setInterval(renderTime, 250);
+    }
+    if (overlay.type === 'score') {
+      const score = document.createElement('div');
+      score.className = 'onair-score';
+      for (const [name, points] of [[overlay.teamA, overlay.scoreA], [overlay.teamB, overlay.scoreB]] as const) {
+        const side = document.createElement('div');
+        const team = document.createElement('span'); team.textContent = name ?? '';
+        const value = document.createElement('strong'); value.textContent = String(points ?? 0);
+        side.append(team, value); score.append(side);
+      }
+      card.append(score);
+    }
+    if (overlay.type === 'testscreen') {
+      const chart = document.createElement('div'); chart.className = 'onair-test-chart';
+      chart.setAttribute('aria-label', 'Mira de enquadramento com barras de cor');
+      for (const color of ['#fff', '#ff0', '#0ff', '#0f0', '#f0f', '#f00', '#00f', '#111']) {
+        const bar = document.createElement('span'); bar.style.backgroundColor = color; chart.append(bar);
+      }
+      const cross = document.createElement('i'); cross.className = 'onair-test-cross'; chart.append(cross);
+      card.append(chart);
+    }
     resize.observe(layer);
     resize.observe(card);
     syncSafeArea();

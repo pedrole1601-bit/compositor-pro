@@ -90,7 +90,7 @@ function parseScreens(value: ScreenSettings): ScreenSettings {
   return value;
 }
 
-type Role = 'operator' | 'projection' | 'remote' | 'stage';
+type Role = 'operator' | 'projection' | 'mirror' | 'remote' | 'stage';
 type Display = ShowState['display'];
 interface SceneCatalog {
   list(): Scene[];
@@ -135,7 +135,8 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   let take = 0;
   let display: Display = 'black';
   let transport: Transport | null = null;
-  let sceneProgram: { version: string; scene: Scene; resolution: Resolution } | null = null;
+  let sceneProgram: { version: string; scene: Scene; resolution: Resolution; startedAt: number } | null = null;
+  let videoStartedAt: number | null = null;
   let keys: { remote: string; stage: string } | null = null;
   let overlay: OnAirOverlay | null = null;
   let overlayEpoch = 0;
@@ -145,13 +146,14 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   if (!resume || !Number.isInteger(resume.cursor?.index) || typeof resume.text !== 'string') resume = null;
   const sockets = new Map<WebSocket, { role: Role; local: boolean; profile?: string }>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 2_000_000 });
-  const pages = { '/apresentar': 'operator', '/projecao': 'projection', '/controle': 'remote', '/palco': 'stage' } as const;
+  const pages = { '/apresentar': 'operator', '/projecao': 'projection', '/espelho': 'mirror', '/controle': 'remote', '/palco': 'stage' } as const;
   const render = (role: Role) => path.join(publicPath, 'src/show', `${role}.html`);
   app.get(Object.keys(pages), (req, res) => {
     const role = pages[req.path.toLowerCase().replace(/\/$/, '') as keyof typeof pages];
-    if (!isLocal(req) && (!keys || (role !== 'remote' && role !== 'stage'))) return res.sendStatus(404);
+    if (role === 'mirror' ? !isLocal(req) : (!isLocal(req) && (!keys || (role !== 'remote' && role !== 'stage')))) return res.sendStatus(404);
+    const framePolicy = role === 'mirror' ? "frame-ancestors 'self'" : "frame-ancestors 'none'";
     res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer')
-      .set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'none'; object-src 'none'").sendFile(render(role));
+      .set('Content-Security-Policy', `${framePolicy}; base-uri 'none'; object-src 'none'`).sendFile(render(role));
   });
 
   app.get('/api/compositor/scene-preview/:id', (req, res) => {
@@ -162,7 +164,8 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   });
   app.get('/api/compositor/scene-program/:version', (req, res) => {
     if (!isLocal(req) || !sceneProgram || req.params.version !== sceneProgram.version) return res.sendStatus(404);
-    res.set('Cache-Control', 'no-store').json({ scene: sceneProgram.scene, resolution: sceneProgram.resolution });
+    const { scene, resolution, startedAt } = sceneProgram;
+    res.set('Cache-Control', 'no-store').json({ scene, resolution, startedAt });
   });
 
   const pairedLinks = async () => {
@@ -202,7 +205,19 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     const scene = sceneCatalog?.get(id);
     if (!scene) throw new Error(`A cena vinculada "${id}" não existe mais.`);
     const version = randomBytes(18).toString('base64url');
-    return { version, scene: structuredClone(scene), resolution: structuredClone(sceneCatalog!.resolution()) };
+    return { version, scene: structuredClone(scene), resolution: structuredClone(sceneCatalog!.resolution()), startedAt: Date.now() };
+  }
+
+  function setLiveItem(item: ShowItem | null): void {
+    const look = item?.look;
+    const previous = liveItem?.look;
+    if (look?.background !== 'video') videoStartedAt = null;
+    else {
+      const now = Date.now();
+      if (previous?.background !== 'video' || previous.video !== look.video || videoStartedAt === null) videoStartedAt = now;
+      else if (previous.speed !== look.speed) videoStartedAt = now - (now - videoStartedAt) * previous.speed / look.speed;
+    }
+    liveItem = item;
   }
 
   function saveLibrary(saved: ShowItem[], expectedRevision: number): void {
@@ -232,11 +247,11 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     const followingItem = following?.id === liveItem?.id ? liveItem : itemAt(following);
     return {
       library: role === 'operator' ? library : [], revision, live, display, transport, item: liveItem, take,
-      ...((role === 'operator' || role === 'projection') ? { sceneSource: sceneProgram ? `/api/compositor/scene-program/${sceneProgram.version}` : null } : {}),
+      ...((role === 'operator' || role === 'projection' || role === 'mirror') ? { sceneSource: sceneProgram ? `/api/compositor/scene-program/${sceneProgram.version}` : null, videoStartedAt } : {}),
       screens: { ...screens, stages: role === 'operator' ? screens.stages : role === 'stage' ? screens.stages.filter(stage => stage.id === profile) : [] },
       next: following && followingItem ? { title: followingItem.title, slide: followingItem.slides[following.index] } : null,
       ...(role === 'operator' ? { recoveredLibrary, resume: !live && resume && itemAt(resume.cursor)?.slides[resume.cursor.index]?.text === resume.text ? resume.cursor : null } : {}),
-      ...(role === 'operator' || role === 'projection' ? { overlay } : {}),
+      ...(role === 'operator' || role === 'projection' || role === 'mirror' ? { overlay } : {}),
     };
   }
 
@@ -317,7 +332,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
         if (!role) {
           const requested = msg.role as Role;
           const local = isLocal(req);
+          const sameOrigin = req.headers.origin === `http://${req.headers.host}`;
           const allowed = (local && (requested === 'operator' || requested === 'projection' || requested === 'stage')) ||
+            (requested === 'mirror' && local && sameOrigin) ||
             (requested === 'remote' || requested === 'stage') && keys && msg.key === keys[requested];
           if (!allowed) return client.close(1008, 'Pareamento inválido');
           clearTimeout(unauthenticated);
@@ -340,7 +357,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
             const nextItem = next.id !== live?.id ? itemAt(next) : liveItem;
             const nextProgram = next.id !== live?.id && nextItem ? prepareSceneSource(nextItem) : null;
             if (next.id !== live?.id) {
-              liveItem = nextItem;
+              setLiveItem(nextItem);
               sceneProgram = nextProgram;
             }
             live = next;
@@ -386,7 +403,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 if (msg.look !== undefined) item = saveLook(item, msg.look, msg.revision);
                 sceneProgram = nextProgram;
                 live = { id: item.id, index };
-                liveItem = item;
+                setLiveItem(item);
                 rememberCue();
                 take += 1;
                 transport = null;
@@ -403,7 +420,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
               }
               case 'save': {
                 saveLibrary(msg.library, msg.revision);
-                if (live && !itemAt(live)) { live = liveItem = transport = null; setDisplay('black'); }
+                if (live && !itemAt(live)) { live = transport = sceneProgram = null; setLiveItem(null); setDisplay('black'); }
                 send(client, { saved: true });
                 break;
               }
@@ -462,7 +479,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       display !== 'black' ? 'Apague o telão antes de substituir o roteiro.' : null,
     commit: (restored, expected) => {
       saveLibrary(restored, expected);
-      live = liveItem = transport = resume = null;
+      live = transport = resume = null;
+      setLiveItem(null);
+      sceneProgram = null;
       try { store(cueFile, {}); } catch { }
       publish();
     },

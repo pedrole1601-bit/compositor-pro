@@ -11,6 +11,7 @@ import type {
     TransitionType,
     WebSocketMessage,
 } from '../shared/types.js';
+import { alignVideo } from '../show/media-time.js';
 
 function clearEl(el: HTMLElement): void {
     while (el.firstChild) el.removeChild(el.firstChild);
@@ -41,6 +42,8 @@ class TelaoEngine {
     private transitionCleanup: (() => void) | null = null;
     private debug = false;
     private silent = false;
+    private startedAt?: number;
+    private excludeTelao = false;
 
     constructor() {
         this.root = document.getElementById('compositor-root')!;
@@ -54,6 +57,7 @@ class TelaoEngine {
         const urlParams = new URLSearchParams(location.search);
         if (urlParams.has('pin')) this.pin = urlParams.get('pin')!;
         this.silent = urlParams.has('silent');
+        this.excludeTelao = urlParams.has('exclude-telao');
 
         this.updateScale();
         window.addEventListener('resize', () => this.updateScale());
@@ -75,7 +79,8 @@ class TelaoEngine {
         try {
             const response = await fetch(source, { cache: 'no-store' });
             if (!response.ok) return;
-            const { scene, resolution } = await response.json() as { scene: Scene; resolution: Resolution };
+            const { scene, resolution, startedAt } = await response.json() as { scene: Scene; resolution: Resolution; startedAt?: number };
+            this.startedAt = startedAt;
             this.state.cenas = [scene];
             this.state.cenaAtivaId = scene.id;
             this.state.resolucao = resolution;
@@ -283,6 +288,7 @@ class TelaoEngine {
         this.dbg('frames', String(scene.frames.length));
 
         for (const frame of scene.frames) {
+            if (this.excludeTelao && (frame.tipo === 'telao' || frame.tipo === 'holyrics')) continue;
             const el = this.buildFrameElement(frame);
             this.root.appendChild(el);
             this.frameElements.set(frame.id, el);
@@ -334,6 +340,7 @@ class TelaoEngine {
         newContainer.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;z-index:2;';
 
         for (const frame of newScene.frames) {
+            if (this.excludeTelao && (frame.tipo === 'telao' || frame.tipo === 'holyrics')) continue;
             const el = this.buildFrameElement(frame);
             newContainer.appendChild(el);
             this.frameElements.set(frame.id, el);
@@ -540,6 +547,7 @@ class TelaoEngine {
                     video.autoplay = true;
                     video.playsInline = true;
                     video.setAttribute('playsinline', '');
+                    video.addEventListener('loadedmetadata', () => alignVideo(video, this.startedAt), { once: true });
                     container.appendChild(video);
                     this.videoElements.set(frame.id, video);
                     video.play().catch(() => {
@@ -549,16 +557,16 @@ class TelaoEngine {
                 }
                 break;
 
+            case 'telao':
             case 'holyrics': {
-                const url = frame.fonte;
-                if (url) {
+                if (!this.excludeTelao) {
                     const iframe = document.createElement('iframe');
-                    iframe.src = url;
-                    iframe.allow = this.silent ? "autoplay 'none'" : 'autoplay';
+                    iframe.src = '/espelho';
+                    iframe.title = 'Espelho do telão';
+                    iframe.allow = 'autoplay';
+                    iframe.style.pointerEvents = 'none';
                     iframe.setAttribute('loading', 'eager');
                     container.appendChild(iframe);
-                } else {
-                    this.showMessage(container, 'Configure a URL do Holyrics');
                 }
                 break;
             }
@@ -664,6 +672,10 @@ class TelaoEngine {
 
             case 'url': {
                 if (frame.fonte) {
+                    if (this.isInternalOutputUrl(frame.fonte)) {
+                        this.showMessage(container, 'URL interna do compositor bloqueada');
+                        break;
+                    }
                     const iframe = document.createElement('iframe');
                     iframe.src = frame.fonte;
                     iframe.allow = this.silent ? "autoplay 'none'" : 'autoplay; fullscreen';
@@ -762,6 +774,17 @@ class TelaoEngine {
     private resolveUrl(url: string): string {
         if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:')) return url;
         return url;
+    }
+
+    private isInternalOutputUrl(value: string): boolean {
+        try {
+            const url = new URL(value, location.href);
+            const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+            const sameLocalPort = url.port === location.port && localHosts.has(url.hostname) && localHosts.has(location.hostname);
+            if (url.origin !== location.origin && !sameLocalPort) return false;
+            const path = url.pathname.replace(/\/$/, '').toLowerCase() || '/';
+            return ['/', '/index.html', '/painel', '/painel.html', '/apresentar', '/projecao', '/espelho', '/controle', '/palco'].includes(path) || path.startsWith('/src/');
+        } catch { return false; }
     }
 
     // ===== DEBUG =====

@@ -17,6 +17,7 @@ const search = element<HTMLInputElement>('search');
 const selectAddress = element<HTMLSelectElement>('addresses');
 const qr = element<HTMLImageElement>('qr');
 const importFile = element<HTMLInputElement>('import-file');
+const textFile = element<HTMLInputElement>('text-file');
 const midiButton = element<HTMLButtonElement>('midi');
 const clockButton = element<HTMLButtonElement>('clock');
 const midiDevice = element<HTMLSelectElement>('midi-device');
@@ -230,7 +231,8 @@ function render(replay = false): void {
   if (replay) previewTake += 1;
   const preview = studio.show(item ?? null, online);
   drawPreview(preview, selection, 'text', previewTake);
-  drawLive(state.item, state.live, state.display, state.take, true, state.sceneSource ?? null, true);
+  drawLive(state.item, state.live, state.display, state.take, true, state.sceneSource ?? null,
+    { silent: true, videoStartedAt: state.videoStartedAt });
   const changingScene = !!item && studio.hasDraft() && (preview?.look.background === 'cena' || item.look.background === 'cena');
   scenes.update(preview, selection, online, changingScene);
   toolbox.update(state, online);
@@ -246,6 +248,7 @@ function render(replay = false): void {
   element('transport-state').textContent = state.transport ? (state.transport.source === 'clock' ? `Relógio · ${state.item?.bpm} BPM` : `MIDI · Batida ${state.transport.beat}`) : 'Manual';
   for (const mode of modes) mode.setAttribute('aria-pressed', String(mode.dataset.mode === state.display));
   saveButton.disabled = saving || !online;
+  element<HTMLButtonElement>('backup-text').disabled = !state.library.length;
 }
 
 function options(name: string, labels: Record<string, string>): void {
@@ -280,6 +283,7 @@ function openEditor(item?: ShowItem): void {
   element('editor-error').textContent = '';
   const index = state.library.findIndex(entry => entry.id === editorId);
   element('remove').hidden = !item;
+  element('duplicate').hidden = !item;
   element<HTMLButtonElement>('move-up').hidden = index <= 0;
   element<HTMLButtonElement>('move-down').hidden = index < 0 || index >= state.library.length - 1;
   field('title').value = item?.title ?? '';
@@ -342,6 +346,39 @@ function move(direction: -1 | 1): void {
 }
 element('move-up').onclick = () => move(-1);
 element('move-down').onclick = () => move(1);
+element('duplicate').onclick = () => {
+  const index = state.library.findIndex(item => item.id === editorId);
+  if (index < 0 || !form.reportValidity()) return;
+  const item = draft();
+  const copy = { ...item, id: crypto.randomUUID(), title: `${item.title.slice(0, 112)} (cópia)` };
+  const library = [...state.library];
+  library.splice(index + 1, 0, copy);
+  persist(library, editorRevision, { id: copy.id, index: 0 });
+};
+element('read-text').onclick = () => textFile.click();
+textFile.onchange = async () => {
+  const file = textFile.files?.[0];
+  textFile.value = '';
+  if (!file) return;
+  const owner = editorId;
+  const previous = field('text').value;
+  const status = element('editor-error');
+  status.textContent = '';
+  try {
+    if (file.size > 290_000) throw new Error('Escolha um arquivo .txt de até 290 KB.');
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()).replace(/\r\n?/g, '\n').trim();
+    if (!text || text.includes('\0')) throw new Error('Escolha um arquivo de texto UTF-8 com conteúdo.');
+    if (!editor.open || editorId !== owner || field('text').value !== previous || field('kind').value === 'cena') return;
+    if (previous.trim() && !await confirm('Trocar texto dos slides?', 'O arquivo vai substituir o texto da edição atual. O roteiro muda ao salvar.')) return;
+    if (!editor.open || editorId !== owner) return;
+    field('text').value = text;
+    field('beats').value = '';
+    if (!field('title').value.trim()) field('title').value = file.name.replace(/\.txt$/i, '').slice(0, 120);
+    field('text').focus();
+  } catch (error) {
+    if (editor.open && editorId === owner) status.textContent = error instanceof TypeError ? 'Escolha um arquivo de texto UTF-8.' : String((error as Error).message);
+  }
+};
 element('remove').onclick = async () => {
   if (await confirm('Excluir item?', 'O item e seus slides serão removidos do roteiro.')) {
     persist(state.library.filter(item => item.id !== editorId), editorRevision);
@@ -385,13 +422,21 @@ archiveButton.onclick = () => {
   link.click();
 };
 
-element('backup-json').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, library: state.library }, null, 2)], { type: 'application/json' }));
+function downloadText(content: string, type: string, filename: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Compositor-Pro-roteiro.json';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+element('backup-json').onclick = () => downloadText(JSON.stringify({ version: 1, library: state.library }, null, 2), 'application/json', 'Compositor-Pro-roteiro.json');
+element('backup-text').onclick = () => {
+  const text = state.library.map((item, i) => {
+    const title = `${i + 1}. ${item.title} (${kinds[item.kind]})`;
+    return [title, item.reference, ...item.slides.map(slide => [slide.label, slide.text].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n');
+  }).join('\n\n' + '─'.repeat(24) + '\n\n');
+  downloadText(text, 'text/plain;charset=utf-8', 'Compositor-Pro-roteiro.txt');
 };
 element('restore').onclick = () => importFile.click();
 importFile.onchange = async () => {

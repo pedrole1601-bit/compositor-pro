@@ -6,26 +6,31 @@ import { defaultStage } from '../shared/show.js';
 
 const role = document.body.dataset.role!;
 
-if (role === 'projection') {
+if (role === 'projection' || role === 'mirror') {
   const render = composition(element('projection'));
   const showOverlay = mountOnAir(element('projection'));
   let resync = true;
-  const send = connect('projection', ({ state }) => {
+  const send = connect(role, ({ state }) => {
     if (state) {
       document.body.dataset.fit = state.screens.projection.fit;
-      render(state.item, state.live, state.display, state.take, !resync, state.sceneSource ?? null);
+      render(state.item, state.live, state.display, state.take, !resync, state.sceneSource ?? null,
+        { silent: role === 'mirror', excludeTelao: role === 'mirror', videoStartedAt: state.videoStartedAt });
       showOverlay(state.display === 'black' ? null : state.overlay);
       resync = false;
     }
   }, online => {
-    if (!online) { resync = true; render.resetTransition(); }
+    if (!online) {
+      resync = true;
+      render.resetTransition();
+      if (role === 'mirror') { render(null, null, 'black'); showOverlay(null); }
+    }
   });
-  document.addEventListener('keydown', event => {
+  if (role === 'projection') document.addEventListener('keydown', event => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Escape') { event.preventDefault(); send('display', { mode: 'black' }); }
     if (event.key.toLowerCase() === 'l') { event.preventDefault(); send('toggle-text'); }
   });
-  document.addEventListener('dblclick', () => {
+  if (role === 'projection') document.addEventListener('dblclick', () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen();
   });
