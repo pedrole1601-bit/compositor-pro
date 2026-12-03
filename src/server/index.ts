@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import multer from 'multer';
 import { validateMagicBytes } from './validators.js';
 import { isLocal, setupShow } from './show.js';
+import { recoverEventImport } from './event-transaction.js';
 import type { Frame, Resolution, Scene } from '../shared/types.js';
 import { exec } from 'child_process';
 import os from 'os';
@@ -113,7 +114,9 @@ function parseScenes(value: any): Scene[] {
       return { id: frame.id, tipo: frame.tipo, nome: frame.nome, fonte: frame.fonte, posicao: { ...frame.posicao },
         camada: frame.camada, visivel: frame.visivel, ...(frame.bloqueado !== undefined ? { bloqueado: frame.bloqueado } : {}), config: frame.config } as Frame;
     });
-    return { id: scene.id, nome: scene.nome, frames, ...(scene.transicao ? { transicao: scene.transicao } : {}) };
+    return { id: scene.id, nome: scene.nome, frames,
+      ...(scene.resolucao !== undefined ? { resolucao: parseResolution(scene.resolucao) } : {}),
+      ...(scene.transicao ? { transicao: scene.transicao } : {}) };
   });
   if (JSON.stringify(scenes).length > 5_000_000) throw new Error('O projeto de cenas ficou grande demais.');
   return scenes;
@@ -169,6 +172,7 @@ function saveConfig(): void {
   } catch { }
 }
 
+recoverEventImport(dataPath);
 loadPersistedData();
 
 // ── Helpers ──
@@ -204,6 +208,11 @@ const show = setupShow(app, httpServer, publicPath, dataPath, HTTP_PORT, {
   list: () => state.cenas,
   get: id => state.cenas.find(scene => scene.id === id) ?? null,
   resolution: () => state.resolucao,
+  parse: parseScenes,
+  persist: (scenes) => {
+    const saved = persistScenes(scenes);
+    return () => { state.cenas = saved; };
+  },
 });
 httpServer.on('upgrade', (req, socket, head) => {
   if (req.url !== '/legacy-live') return;

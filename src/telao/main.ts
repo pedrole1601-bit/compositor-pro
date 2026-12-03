@@ -96,16 +96,17 @@ class TelaoEngine {
     private updateScale(): void {
         const w = window.innerWidth;
         const h = window.innerHeight;
-        const sw = w / this.state.resolucao.width;
-        const sh = h / this.state.resolucao.height;
+        const { width, height } = this.activeScene()?.resolucao ?? this.state.resolucao;
+        const sw = w / width;
+        const sh = h / height;
         this.scale = Math.min(sw, sh);
 
-        this.root.style.width = this.state.resolucao.width + 'px';
-        this.root.style.height = this.state.resolucao.height + 'px';
+        this.root.style.width = width + 'px';
+        this.root.style.height = height + 'px';
         this.root.style.transform = `scale(${this.scale})`;
 
-        const left = (w - this.state.resolucao.width * this.scale) / 2;
-        const top = (h - this.state.resolucao.height * this.scale) / 2;
+        const left = (w - width * this.scale) / 2;
+        const top = (h - height * this.scale) / 2;
         this.root.style.left = left + 'px';
         this.root.style.top = top + 'px';
 
@@ -204,6 +205,7 @@ class TelaoEngine {
                 }
 
                 this.state.cenaAtivaId = payload.id;
+                this.updateScale();
                 const newScene = this.activeScene();
 
                 const isSceneChange = previousCenaId !== payload.id && previousCenaId !== '';

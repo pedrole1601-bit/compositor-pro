@@ -9,9 +9,38 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import { WebSocket } from 'ws';
+import yazl from 'yazl';
 import { setupShow } from '../src/server/show.js';
 import { demo } from '../src/shared/show.js';
+import { commitEventImport, recoverEventImport } from '../src/server/event-transaction.js';
+import { writeFileSync } from 'node:fs';
 import type { ShowState } from '../src/shared/show.js';
+
+test('recupera roteiro, cópia anterior e cenas quando a gravação do evento falha ou é interrompida', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'compositor-evento-'));
+  const rundown = path.join(folder, 'roteiro.json');
+  const scenes = path.join(folder, 'compositor-scenes.json');
+  const previous = `${rundown}.anterior`;
+  const journal = path.join(folder, 'importacao-pacote-pendente.json');
+  try {
+    await writeFile(rundown, 'roteiro anterior');
+    await writeFile(scenes, 'cenas anteriores');
+    assert.throws(() => commitEventImport(folder, () => {
+      writeFileSync(previous, 'cópia da importação');
+      writeFileSync(scenes, 'cenas parcialmente importadas');
+      throw new Error('Falha simulada');
+    }), /Falha simulada/);
+    assert.equal(await readFile(rundown, 'utf8'), 'roteiro anterior');
+    assert.equal(await readFile(scenes, 'utf8'), 'cenas anteriores');
+    await assert.rejects(readFile(previous), { code: 'ENOENT' });
+
+    await writeFile(journal, JSON.stringify(['roteiro anterior', null, 'cenas anteriores']));
+    await writeFile(rundown, 'roteiro parcialmente importado');
+    recoverEventImport(folder);
+    assert.equal(await readFile(rundown, 'utf8'), 'roteiro anterior');
+    await assert.rejects(readFile(journal), { code: 'ENOENT' });
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
 
 async function launch(data: string) {
   const app = express();
@@ -53,6 +82,29 @@ async function launch(data: string) {
     },
   };
 }
+
+test('importa um manifesto .cpro v1 sem catálogo', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'compositor-v1-'));
+  const app = await launch(folder);
+  try {
+    const oldLibrary = [{ ...demo[0], title: 'Evento de versão anterior' }];
+    const zip = new yazl.ZipFile();
+    zip.addBuffer(Buffer.from(JSON.stringify({ schema: 'compositor-pro-rundown', version: 1, library: oldLibrary, media: [] })), 'manifest.json');
+    zip.end();
+    const chunks: Buffer[] = [];
+    for await (const chunk of zip.outputStream) chunks.push(Buffer.from(chunk));
+    const form = new FormData();
+    form.append('file', new Blob([Uint8Array.from(Buffer.concat(chunks))]), 'antigo.cpro');
+    const response = await fetch(`${app.base}/api/roteiro/pacote`, { method: 'POST', headers: { 'x-roteiro-revisao': '0' }, body: form });
+    assert.equal(response.status, 200);
+    const restored = await (await app.connect()).wait();
+    assert.equal(restored.library[0].title, oldLibrary[0].title);
+    assert.equal(restored.display, 'black');
+  } finally {
+    await app.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 test('transporta roteiro com vídeo para um perfil limpo e preserva a outra saída durante falhas', { timeout: 20000 }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'compositor-package-'));

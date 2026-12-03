@@ -329,9 +329,13 @@ class PainelEngine {
     }
 
     // ===== SCALE =====
+    private canvasResolution(): Resolution { return this.activeScene()?.resolucao ?? this.state.resolucao; }
+
     private computeScale(): void {
+        const { width, height } = this.canvasResolution();
+        this.canvasEl.style.aspectRatio = `${width}/${height}`;
         const rect = this.canvasEl.getBoundingClientRect();
-        this.canvasScale = rect.width / this.state.resolucao.width;
+        this.canvasScale = rect.width / width;
     }
     private toScreen(px: number): number { return px * this.canvasScale; }
     private toLogical(screenPx: number): number { return screenPx / this.canvasScale; }
@@ -727,6 +731,7 @@ class PainelEngine {
 
     // ===== RENDER ALL =====
     private renderAll(): void {
+        this.computeScale();
         this.renderSceneTabs();
         this.renderCanvas();
         this.renderLayersList();
@@ -1301,12 +1306,14 @@ class PainelEngine {
         const actGrid = document.createElement('div');
         actGrid.className = 'quick-actions';
         actGrid.appendChild(this.createSmallButton('maximize-2', 'Tela Cheia', () => {
-            frame.posicao = { x: 0, y: 0, largura: this.state.resolucao.width, altura: this.state.resolucao.height };
+            const { width, height } = this.canvasResolution();
+            frame.posicao = { x: 0, y: 0, largura: width, altura: height };
             this.renderCanvas(); this.renderProperties(); this.pushFrame(frame);
         }));
         actGrid.appendChild(this.createSmallButton('align-center', 'Centralizar', () => {
-            frame.posicao.x = Math.round((this.state.resolucao.width - frame.posicao.largura) / 2);
-            frame.posicao.y = Math.round((this.state.resolucao.height - frame.posicao.altura) / 2);
+            const { width, height } = this.canvasResolution();
+            frame.posicao.x = Math.round((width - frame.posicao.largura) / 2);
+            frame.posicao.y = Math.round((height - frame.posicao.altura) / 2);
             this.renderCanvas(); this.renderProperties(); this.pushFrame(frame);
         }));
         actGrid.appendChild(this.createSmallButton('copy', 'Duplicar', () => this.duplicateSelected()));
@@ -1818,7 +1825,8 @@ class PainelEngine {
         document.getElementById('footer-scene')!.textContent = `Cena: ${scene?.nome || '—'}`;
         document.getElementById('footer-frames')!.textContent = `${scene?.frames.length || 0} frames`;
         document.getElementById('header-res')!.textContent = `${this.state.resolucao.width}×${this.state.resolucao.height}`;
-        document.getElementById('footer-res')!.textContent = `${this.state.resolucao.width}×${this.state.resolucao.height}`;
+        const { width, height } = this.canvasResolution();
+        document.getElementById('footer-res')!.textContent = `${width}×${height}`;
     }
 
     // ===== DRAG & RESIZE =====

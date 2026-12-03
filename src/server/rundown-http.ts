@@ -6,13 +6,15 @@ import { pipeline } from 'node:stream/promises';
 import type { Express, Request } from 'express';
 import multer from 'multer';
 import type { ShowItem } from '../shared/show.js';
+import type { Scene, Resolution } from '../shared/types.js';
 import { exportRundown, inspectMedia, stageRundown } from './rundown-package.js';
 
 export function setupRundownRoutes(app: Express, dataPath: string, access: (req: Request) => boolean, hooks: {
   library: () => ShowItem[];
   canImport: (revision: number) => string | null;
-  commit: (library: ShowItem[], revision: number) => void;
+  commit: (library: ShowItem[], revision: number, scenes?: Scene[]) => void;
   parse: (value: unknown) => ShowItem[];
+  sceneCatalog?: { list: () => Scene[]; resolution: () => Resolution; parse: (value: unknown) => Scene[] };
 }): void {
   const uploads = path.join(dataPath, 'uploads');
   const incoming = path.join(dataPath, 'upload-staging');
@@ -27,16 +29,16 @@ export function setupRundownRoutes(app: Express, dataPath: string, access: (req:
     next();
   });
 
-  app.get('/api/roteiro/verificacao', (_req, res) => res.json(inspectMedia(hooks.library(), uploads)));
+  app.get('/api/roteiro/verificacao', (_req, res) => res.json(inspectMedia(hooks.library(), uploads, hooks.sceneCatalog)));
 
   app.get('/api/roteiro/pacote', async (_req, res) => {
     const library = hooks.library();
-    const { missing } = inspectMedia(library, uploads);
-    if (missing.length) return res.status(409).json({ error: 'Há vídeos ausentes ou inválidos. Confira em Preparar pacote.', missing });
+    const { missing } = inspectMedia(library, uploads, hooks.sceneCatalog);
+    if (missing.length) return res.status(409).json({ error: 'Há cenas ou mídias ausentes ou inválidas. Confira em Preparar pacote.', missing });
     if (!library.length) return res.status(409).json({ error: 'Adicione itens ao roteiro para exportar.' });
     try {
-      const archive = await exportRundown(library, uploads);
-      res.attachment('Compositor-Pro-roteiro.cpro').type('application/zip');
+      const archive = await exportRundown(library, uploads, hooks.sceneCatalog);
+      res.attachment('Compositor-Pro-evento.cpro').type('application/zip');
       await pipeline(archive, res);
     } catch (error) {
       if (!res.headersSent && !res.destroyed) res.status(422).json({ error: error instanceof Error ? error.message : 'Não foi possível exportar o roteiro.' });
@@ -67,7 +69,7 @@ export function setupRundownRoutes(app: Express, dataPath: string, access: (req:
         directory = await mkdtemp(path.join(incoming, 'roteiro-'));
         const archive = path.join(directory, 'package.zip');
         await rename(file, archive);
-        const { library, media } = await stageRundown(archive, directory, hooks.parse);
+        const { library, media, scenes = [] } = await stageRundown(archive, directory, hooks.parse, hooks.sceneCatalog);
         mkdirSync(uploads, { recursive: true });
         const assets = [];
         for (const item of media) {
@@ -75,10 +77,10 @@ export function setupRundownRoutes(app: Express, dataPath: string, access: (req:
           const destination = path.join(uploads, name);
           let existing = false;
           try {
-            if (!lstatSync(destination).isFile()) throw new Error('Há um conflito na biblioteca de vídeos.');
+            if (!lstatSync(destination).isFile()) throw new Error('Há um conflito na biblioteca de mídias.');
             const hash = createHash('sha256');
             for await (const chunk of createReadStream(destination)) hash.update(chunk);
-            if (hash.digest('hex') !== item.sha256) throw new Error('Há um vídeo local alterado. Remova o conflito na biblioteca antes de importar.');
+            if (hash.digest('hex') !== item.sha256) throw new Error('Há uma mídia local alterada. Resolva o conflito na biblioteca antes de importar.');
             existing = true;
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -105,9 +107,16 @@ export function setupRundownRoutes(app: Express, dataPath: string, access: (req:
           if (item.look.background === 'video') throw new Error('O pacote tem referências de vídeo incompletas.');
           return item.look.video ? { ...item, look: { ...item.look, video: '' } } : item;
         });
-        hooks.commit(restored, revision);
+        const restoredScenes = scenes.map(scene => ({ ...scene, frames: scene.frames.map(frame => {
+          if ((frame.tipo !== 'imagem' && frame.tipo !== 'video') || !frame.fonte.startsWith('/uploads/')) return frame;
+          const fonte = urls.get(frame.fonte.toLowerCase());
+          if (!fonte) throw new Error('O pacote tem referências de cena incompletas.');
+          return { ...frame, fonte };
+        }) }));
+        hooks.commit(restored, revision, restoredScenes);
         committed = true;
-        await finish(200, { items: restored.length, videos: placed.size });
+        const videos = [...placed].filter(name => /\.(?:mp4|webm)$/i.test(name)).length;
+        await finish(200, { items: restored.length, videos, scenes: restoredScenes.length, images: placed.size - videos });
       } catch (error) {
         const ioError = (error as NodeJS.ErrnoException).code;
         await finish(ioError === 'ENOSPC' ? 507 : ioError ? 500 : 422, {

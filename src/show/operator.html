@@ -153,9 +153,9 @@
   </template>
   <dialog id="confirm-dialog" class="pair-dialog"><form method="dialog"><header class="dialog-head"><h2 id="confirm-title"></h2></header><p class="pair-body" id="confirm-message"></p><footer class="dialog-actions"><button value="cancel" autofocus>Cancelar</button><button value="confirm" class="danger">Confirmar</button></footer></form></dialog>
   <dialog id="prepare-dialog" aria-labelledby="prepare-title">
-    <header class="dialog-head"><h2 id="prepare-title">Verificação do roteiro</h2><button data-close="prepare-dialog" class="icon-button" aria-label="Fechar">×</button></header>
+    <header class="dialog-head"><h2 id="prepare-title">Pacote do evento</h2><button data-close="prepare-dialog" class="icon-button" aria-label="Fechar">×</button></header>
     <div class="pair-body"><p id="prepare-status" role="status"></p><ul id="prepare-details" hidden></ul></div>
-    <footer class="dialog-actions"><button id="backup-text">Roteiro para leitura (.txt)</button><button id="backup-json">Só roteiro (JSON)</button><button id="backup-package" class="primary" disabled>Exportar com vídeos</button></footer>
+    <footer class="dialog-actions"><button id="backup-text">Roteiro para leitura (.txt)</button><button id="backup-json">Só roteiro (JSON)</button><button id="backup-package" class="primary" disabled>Exportar evento (.cpro)</button></footer>
   </dialog>
   <p id="notice" class="notice" role="status" hidden></p>
   <script type="module" src="./operator.ts"></script>

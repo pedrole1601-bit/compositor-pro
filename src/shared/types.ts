@@ -119,6 +119,7 @@ export interface Scene {
   id: string;
   nome: string;
   frames: Frame[];
+  resolucao?: Resolution;
   transicao?: TransitionConfig;
 }
 

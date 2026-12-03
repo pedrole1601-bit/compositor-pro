@@ -405,11 +405,15 @@ element('backup').onclick = async () => {
   try {
     const response = await fetch('/api/roteiro/verificacao');
     if (!response.ok) throw new Error();
-    const report: { missing: { title: string; file: string; reason: 'missing' | 'invalid' }[]; sceneItems: { title: string }[]; bytes: number } = await response.json();
-    status.textContent = !state.library.length ? 'Adicione itens ao roteiro.' : report.missing.length ? 'Há vídeos que precisam de atenção.' : 'Arquivos de vídeo localizados.';
-    const details = [...report.missing.map(entry => `${entry.title} · ${entry.reason === 'invalid' ? 'Vídeo inválido' : 'Vídeo ausente'} (${entry.file})`),
-      ...report.sceneItems.map(entry => `${entry.title} — usa uma cena do editor neste computador.`)];
-    if (report.bytes > 0) details.push(`Vídeos no pacote: ${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(report.bytes / 1024 ** 2)} MB`);
+    const report: { missing: { title: string; file: string; reason: 'missing' | 'invalid' | 'scene' }[]; needsSetup: { title: string; detail: string }[]; scenes: number; assets: number; bytes: number } = await response.json();
+    status.textContent = !state.library.length ? 'Adicione itens ao roteiro.' : report.missing.length ? 'Resolva as pendências antes de exportar.' : 'Pacote pronto para exportar.';
+    const details = report.missing.map(entry => `${entry.title} · ${{ scene: 'Cena ausente', invalid: 'Mídia inválida', missing: 'Mídia ausente' }[entry.reason]} (${entry.file})`);
+    if (state.library.length) {
+      const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+      const size = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(report.bytes / 1024 ** 2);
+      details.push([count(state.library.length, 'item', 'itens'), count(report.scenes, 'cena', 'cenas'), count(report.assets, 'mídia local', 'mídias locais'), `${size} MB de mídia`].join(' · '));
+    }
+    details.push(...report.needsSetup.map(entry => `${entry.title} · ${entry.detail}`));
     for (const detail of details) { const row = document.createElement('li'); row.textContent = detail; detailList.append(row); }
     detailList.hidden = details.length === 0;
     archiveButton.disabled = !state.library.length || report.missing.length > 0;
@@ -418,7 +422,7 @@ element('backup').onclick = async () => {
 archiveButton.onclick = () => {
   const link = document.createElement('a');
   link.href = '/api/roteiro/pacote';
-  link.download = 'Compositor-Pro-roteiro.cpro';
+  link.download = 'Compositor-Pro-evento.cpro';
   link.click();
 };
 
@@ -446,7 +450,7 @@ importFile.onchange = async () => {
   const revision = state.revision;
   if (/\.(cpro|zip)$/i.test(project.name)) {
     if (state.display !== 'black') return notice('Apague o telão com Esc antes de importar o pacote.');
-    if (!await confirm('Substituir roteiro?', 'O pacote importa o roteiro e seus vídeos. O roteiro atual fica disponível como cópia de recuperação.')) return;
+    if (!await confirm('Importar evento?', 'O pacote substitui o roteiro e adiciona suas cenas e mídias. O roteiro anterior fica disponível para recuperação.')) return;
     const restore = element<HTMLButtonElement>('restore');
     const body = new FormData();
     body.append('file', project);
@@ -455,7 +459,7 @@ importFile.onchange = async () => {
     try {
       const response = await fetch('/api/roteiro/pacote', { method: 'POST', headers: { 'x-roteiro-revisao': String(revision) }, body });
       const result = await response.json();
-      notice(response.ok ? 'Roteiro e vídeos importados.' : result.error ?? 'Falha ao importar o pacote.');
+      notice(response.ok ? 'Evento importado. Confira a prévia antes de colocar no ar.' : result.error ?? 'Falha ao importar o pacote.');
     } catch { notice('A conexão falhou enquanto o pacote era importado.'); }
     finally { restore.disabled = !online; }
     return;

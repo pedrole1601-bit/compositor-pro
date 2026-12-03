@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -9,6 +9,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { adjacent, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
 import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, Transport } from '../shared/show.js';
 import { setupRundownRoutes } from './rundown-http.js';
+import { commitEventImport } from './event-transaction.js';
 import { buildOverlay, setupQRTool } from './onair.js';
 import type { OnAirOverlay } from '../shared/onair.js';
 import { setupMediaConverter } from './media-converter.js';
@@ -96,6 +97,33 @@ interface SceneCatalog {
   list(): Scene[];
   get(id: string): Scene | null;
   resolution(): Resolution;
+  parse?(value: unknown): Scene[];
+  persist?(scenes: Scene[]): () => void;
+}
+
+function mergeEventScenes(library: ShowItem[], incoming: Scene[], existing: Scene[], resolution: Resolution) {
+  const catalog = new Map(existing.map(scene => [scene.id, scene]));
+  const links = new Map<string, string>();
+  const content = (scene: Scene) => JSON.stringify({ ...scene, resolucao: scene.resolucao ?? resolution });
+  for (const scene of incoming) {
+    const current = catalog.get(scene.id);
+    let selected = scene;
+    if (current && content(current) !== content(scene)) {
+      const key = `pacote-${createHash('sha256').update(content(scene)).digest('hex').slice(0, 40)}`;
+      selected = { ...scene, id: key, nome: `${scene.nome.slice(0, 107)} (importada)` };
+      const other = catalog.get(key);
+      if (other && content(other) !== content(selected)) selected.id = `pacote-${randomBytes(20).toString('hex')}`;
+    }
+    if (!catalog.has(selected.id)) catalog.set(selected.id, selected);
+    links.set(scene.id, selected.id);
+  }
+  return {
+    scenes: [...catalog.values()],
+    library: library.map(item => {
+      const sceneId = item.look.background === 'cena' && item.look.sceneId ? links.get(item.look.sceneId) : undefined;
+      return sceneId ? { ...item, look: { ...item.look, sceneId } } : item;
+    }),
+  };
 }
 
 export function setupShow(app: Express, server: Server, publicPath: string, dataPath: string, port: number, sceneCatalog?: SceneCatalog) {
@@ -160,7 +188,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     if (!isLocal(req) || !sceneCatalog) return res.sendStatus(404);
     const scene = sceneCatalog.get(req.params.id);
     if (!scene) return res.sendStatus(404);
-    res.set('Cache-Control', 'no-store').json({ scene, resolution: sceneCatalog.resolution() });
+    res.set('Cache-Control', 'no-store').json({ scene, resolution: scene.resolucao ?? sceneCatalog.resolution() });
   });
   app.get('/api/compositor/scene-program/:version', (req, res) => {
     if (!isLocal(req) || !sceneProgram || req.params.version !== sceneProgram.version) return res.sendStatus(404);
@@ -205,7 +233,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     const scene = sceneCatalog?.get(id);
     if (!scene) throw new Error(`A cena vinculada "${id}" não existe mais.`);
     const version = randomBytes(18).toString('base64url');
-    return { version, scene: structuredClone(scene), resolution: structuredClone(sceneCatalog!.resolution()), startedAt: Date.now() };
+    return { version, scene: structuredClone(scene), resolution: structuredClone(scene.resolucao ?? sceneCatalog!.resolution()), startedAt: Date.now() };
   }
 
   function setLiveItem(item: ShowItem | null): void {
@@ -220,14 +248,22 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     liveItem = item;
   }
 
-  function saveLibrary(saved: ShowItem[], expectedRevision: number): void {
+  function writeLibrary(saved: ShowItem[], expectedRevision: number): void {
     if (expectedRevision !== revision) throw new Error('O roteiro mudou em outra janela. Confira a versão atual.');
     const validated = parseLibrary(saved);
     store(previousFile, library);
     store(file, validated);
+  }
+
+  function acceptLibrary(saved: ShowItem[]): void {
     library = saved;
     revision += 1;
     recoveredLibrary = false;
+  }
+
+  function saveLibrary(saved: ShowItem[], expectedRevision: number): void {
+    writeLibrary(saved, expectedRevision);
+    acceptLibrary(saved);
   }
 
   function saveLook(item: ShowItem, look: Look, expectedRevision: number): ShowItem {
@@ -475,10 +511,21 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   setupRundownRoutes(app, dataPath, isLocal, {
     library: () => library,
     parse: parseLibrary,
+    ...(sceneCatalog?.parse ? { sceneCatalog: { list: sceneCatalog.list, resolution: sceneCatalog.resolution, parse: sceneCatalog.parse } } : {}),
     canImport: expected => expected !== revision ? 'O roteiro mudou durante a importação. Tente novamente.' :
       display !== 'black' ? 'Apague o telão antes de substituir o roteiro.' : null,
-    commit: (restored, expected) => {
-      saveLibrary(restored, expected);
+    commit: (restored, expected, scenes) => {
+      if (scenes?.length) {
+        if (!sceneCatalog?.persist) throw new Error('O catálogo de cenas não está disponível.');
+        const merged = mergeEventScenes(restored, scenes, sceneCatalog.list(), sceneCatalog.resolution());
+        const applyScenes = commitEventImport(dataPath, () => {
+          const accept = sceneCatalog.persist!(merged.scenes);
+          writeLibrary(merged.library, expected);
+          return accept;
+        });
+        applyScenes();
+        acceptLibrary(merged.library);
+      } else saveLibrary(restored, expected);
       live = transport = resume = null;
       setLiveItem(null);
       sceneProgram = null;
