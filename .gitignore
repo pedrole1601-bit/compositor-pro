@@ -8,6 +8,8 @@ uploads/
 upload-staging/
 roteiro.json
 roteiro.json.tmp
+roteiro.json.anterior*
+retomada.json*
 telas.json
 telas.json.tmp
 compositor-config.json

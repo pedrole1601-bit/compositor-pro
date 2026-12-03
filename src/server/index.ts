@@ -141,7 +141,7 @@ const upload = multer({
 });
 
 // ── Middlewares ──
-setupShow(app, httpServer, publicPath, dataPath, HTTP_PORT);
+const show = setupShow(app, httpServer, publicPath, dataPath, HTTP_PORT);
 httpServer.on('upgrade', (req, socket, head) => {
   if (req.url !== '/legacy-live') return;
   if ((desktop && !isLocal(req)) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return socket.destroy();
@@ -563,6 +563,7 @@ app.get('/api/midias', (_req, res) => {
 
 app.delete('/api/midias/:nome', (req, res) => {
   const filename = path.basename(req.params.nome as string);
+  if (show.isMediaUsed(filename)) return res.status(409).json({ error: 'O arquivo é usado no roteiro ou no telão.' });
   const filePath = path.join(uploadsDir, filename);
   if (fs.existsSync(filePath)) {
     fs.unlinkSync(filePath);

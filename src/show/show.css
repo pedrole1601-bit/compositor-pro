@@ -55,6 +55,7 @@ h1, h2 { line-height: 1.23; }
 .rundown-item.is-live::after { content: ''; background: var(--red); width: 6px; height: 6px; border-radius: 50%; }
 .rundown-foot { display: flex; gap: 6px; }
 .rundown-foot button { flex: 1; min-width: 0; }
+.rundown-foot button:first-child { flex: 1.6; white-space: normal; }
 .show-desk { display: flex; flex-direction: column; gap: 18px; min-width: 0; padding: clamp(14px, 2.1vw, 28px); }
 .monitors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.6vw, 23px); }
 .monitor { border: 1px solid var(--stroke); background: var(--surface); border-radius: 11px; min-width: 0; overflow: hidden; box-shadow: 0 9px 24px #08080a48; }
@@ -106,6 +107,7 @@ dialog::backdrop { background: #05050ac7; }
 .pair-dialog { width: min(480px, calc(100vw - 24px)); }
 .pair-body { display: grid; gap: 12px; padding: 16px 18px; line-height: 1.5; font-size: 14px; }
 .pair-body img { border: 1px solid var(--stroke); border-radius: 8px; background: white; justify-self: center; }
+#prepare-details { margin-block: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
 .pair-links { display: flex; gap: 6px; flex-wrap: wrap; }
 .notice { position: fixed; bottom: 18px; right: 18px; z-index: 5; max-width: min(440px, calc(100vw - 36px)); border: 1px solid #a47c52; border-radius: 8px; padding: 12px 16px; background: var(--selected); box-shadow: 0 4px 18px #0008; }
 .screens-dialog { width: min(825px, calc(100vw - 24px)); }

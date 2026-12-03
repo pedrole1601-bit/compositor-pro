@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 import { adjacent, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
 import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, Transport } from '../shared/show.js';
+import { setupRundownRoutes } from './rundown-http.js';
 
 export function isLocal(req: IncomingMessage): boolean {
   const ip = req.socket.remoteAddress;
@@ -84,9 +85,11 @@ function parseScreens(value: ScreenSettings): ScreenSettings {
 type Role = 'operator' | 'projection' | 'remote' | 'stage';
 type Display = ShowState['display'];
 
-export function setupShow(app: Express, server: Server, publicPath: string, dataPath: string, port: number): void {
+export function setupShow(app: Express, server: Server, publicPath: string, dataPath: string, port: number) {
   const file = path.join(dataPath, 'roteiro.json');
   const screenFile = path.join(dataPath, 'telas.json');
+  const cueFile = path.join(dataPath, 'retomada.json');
+  const previousFile = `${file}.anterior`;
   function load<T>(filename: string, defaults: T, parse: (value: any) => T): T {
     try { return parse(JSON.parse(readFileSync(filename, 'utf8'))); }
     catch (error) {
@@ -96,10 +99,22 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   }
   function store(filename: string, value: object): void {
     mkdirSync(dataPath, { recursive: true });
-    writeFileSync(`${filename}.tmp`, JSON.stringify(value));
+    writeFileSync(`${filename}.tmp`, JSON.stringify(value), { flush: true });
     renameSync(`${filename}.tmp`, filename);
   }
-  let library = load(file, demo, parseLibrary);
+  let recoveredLibrary = false;
+  let library: ShowItem[];
+  try {
+    library = parseLibrary(JSON.parse(readFileSync(file, 'utf8')));
+  } catch (error) {
+    try {
+      library = parseLibrary(JSON.parse(readFileSync(previousFile, 'utf8')));
+      recoveredLibrary = true;
+    } catch (backupError) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || (backupError as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      library = demo;
+    }
+  }
   let screens = { ...load(screenFile, defaultScreens, parseScreens), revision: 0 };
   let revision = 0;
   let live: Cursor | null = null;
@@ -108,6 +123,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   let display: Display = 'black';
   let transport: Transport | null = null;
   let keys: { remote: string; stage: string } | null = null;
+  let resume: ({ cursor: Cursor; text: string }) | null = null;
+  try { resume = JSON.parse(readFileSync(cueFile, 'utf8')); } catch { }
+  if (!resume || !Number.isInteger(resume.cursor?.index) || typeof resume.text !== 'string') resume = null;
   const sockets = new Map<WebSocket, { role: Role; local: boolean; profile?: string }>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 2_000_000 });
   const pages = { '/apresentar': 'operator', '/projecao': 'projection', '/controle': 'remote', '/palco': 'stage' } as const;
@@ -151,9 +169,12 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
 
   function saveLibrary(saved: ShowItem[], expectedRevision: number): void {
     if (expectedRevision !== revision) throw new Error('O roteiro mudou em outra janela. Confira a versão atual.');
-    store(file, parseLibrary(saved));
+    const validated = parseLibrary(saved);
+    store(previousFile, library);
+    store(file, validated);
     library = saved;
     revision += 1;
+    recoveredLibrary = false;
   }
 
   function saveLook(item: ShowItem, look: Look, expectedRevision: number): ShowItem {
@@ -175,11 +196,24 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       library: role === 'operator' ? library : [], revision, live, display, transport, item: liveItem, take,
       screens: { ...screens, stages: role === 'operator' ? screens.stages : role === 'stage' ? screens.stages.filter(stage => stage.id === profile) : [] },
       next: following && followingItem ? { title: followingItem.title, slide: followingItem.slides[following.index] } : null,
+      ...(role === 'operator' ? { recoveredLibrary, resume: !live && resume && itemAt(resume.cursor)?.slides[resume.cursor.index]?.text === resume.text ? resume.cursor : null } : {}),
     };
   }
 
   function publish(): void {
     for (const [client, { role, profile }] of sockets) send(client, { state: snapshot(role, profile) });
+  }
+
+  function rememberCue(): void {
+    const text = live && liveItem?.slides[live.index]?.text;
+    if (!live || !text) return;
+    if (resume?.cursor.id === live.id && resume.cursor.index === live.index && resume.text === text) return;
+    try {
+      const checkpoint = { cursor: live, text };
+      store(cueFile, checkpoint);
+      resume = checkpoint;
+    }
+    catch (error) { console.warn('[Roteiro] Não foi possível gravar a posição de retomada.', (error as NodeJS.ErrnoException).code ?? 'erro'); }
   }
 
   function seek(beat: number): boolean {
@@ -188,6 +222,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     const index = markedSlide(item.slides, beat);
     if (index < 0 || index === live.index) return false;
     live = { id: live.id, index };
+    rememberCue();
     return true;
   }
 
@@ -202,14 +237,25 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     if (transport?.source === 'clock' && item && seek(1 + (Date.now() - transport.startedAt) * item.bpm / 60000)) publish();
   }, 40);
   timer.unref();
+  const heartbeat = setInterval(() => {
+    for (const client of ws.clients) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (awaitingPong.has(client)) client.terminate();
+      else { awaitingPong.add(client); client.ping(); }
+    }
+  }, 15000);
+  const awaitingPong = new WeakSet<WebSocket>();
+  heartbeat.unref();
   server.once('close', () => {
     clearInterval(timer);
+    clearInterval(heartbeat);
     for (const client of ws.clients) client.terminate();
     ws.close();
   });
 
   ws.on('connection', (client: WebSocket, req: IncomingMessage) => {
     client.on('error', () => client.terminate());
+    client.on('pong', () => awaitingPong.delete(client));
     const unauthenticated = setTimeout(() => client.close(1008, 'Pareamento necessário'), 4000);
     client.on('close', () => { clearTimeout(unauthenticated); sockets.delete(client); });
     client.on('message', async raw => {
@@ -241,6 +287,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
             if (!next) return;
             if (next.id !== live?.id) liveItem = itemAt(next);
             live = next;
+            rememberCue();
             transport = null;
             break;
           }
@@ -261,6 +308,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 if (msg.look !== undefined) item = saveLook(item, msg.look, msg.revision);
                 live = { id: item.id, index };
                 liveItem = item;
+                rememberCue();
                 take += 1;
                 transport = null;
                 display = 'text';
@@ -325,4 +373,24 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       }
     });
   });
+
+  setupRundownRoutes(app, dataPath, isLocal, {
+    library: () => library,
+    parse: parseLibrary,
+    canImport: expected => expected !== revision ? 'O roteiro mudou durante a importação. Tente novamente.' :
+      display !== 'black' ? 'Apague o telão antes de substituir o roteiro.' : null,
+    commit: (restored, expected) => {
+      saveLibrary(restored, expected);
+      live = liveItem = transport = resume = null;
+      try { store(cueFile, {}); } catch { }
+      publish();
+    },
+  });
+
+  return {
+    isMediaUsed(name: string): boolean {
+      const url = `/uploads/${name.toLowerCase()}`;
+      return library.some(item => item.look.video.toLowerCase() === url) || liveItem?.look.video.toLowerCase() === url;
+    },
+  };
 }

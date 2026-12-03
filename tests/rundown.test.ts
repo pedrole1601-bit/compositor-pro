@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import express from 'express';
+import { WebSocket } from 'ws';
+import { setupShow } from '../src/server/show.js';
+import { demo } from '../src/shared/show.js';
+import type { ShowState } from '../src/shared/show.js';
+
+async function launch(data: string) {
+  const app = express();
+  const server = createServer(app);
+  const service = setupShow(app, server, data, data, 0);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const clients = new Set<WebSocket>();
+  return {
+    base,
+    service,
+    close: async () => {
+      for (const client of clients) client.terminate();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    },
+    connect: async (role = 'operator') => {
+      const socket = new WebSocket(base.replace('http:', 'ws:') + '/show-live');
+      clients.add(socket);
+      const messages: ShowState[] = [];
+      socket.on('message', bytes => {
+        const { state } = JSON.parse(bytes.toString());
+        if (state) messages.push(state);
+      });
+      await once(socket, 'open');
+      socket.send(JSON.stringify({ role }));
+      return {
+        send: (action: string, body: object) => socket.send(JSON.stringify({ action, ...body })),
+        wait: async (match: (state: ShowState) => boolean = () => true) => {
+          const ends = Date.now() + 2000;
+          while (Date.now() < ends) {
+            const found = messages.findLast(match);
+            if (found) return found;
+            await delay(10);
+          }
+          assert.fail('Estado esperado não chegou.');
+        },
+      };
+    },
+  };
+}
+
+test('transporta roteiro com vídeo para um perfil limpo e preserva a outra saída durante falhas', { timeout: 20000 }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'compositor-package-'));
+  const original = path.join(dir, 'original');
+  const target = path.join(dir, 'target');
+  const uploads = path.join(original, 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const video = Buffer.alloc(256 * 1024, 0x19);
+  video.write('ftyp', 4); // Cabeçalho sintético para verificar o streaming, não a decodificação.
+  await writeFile(path.join(uploads, 'culto.mp4'), video);
+  const library = structuredClone(demo);
+  library[0].bpm = 122;
+  library[0].look = { ...library[0].look, background: 'video', video: '/uploads/culto.mp4' };
+  library[1].look.background = 'cena';
+  await writeFile(path.join(original, 'roteiro.json'), JSON.stringify(library));
+  const source = await launch(original);
+  const copy = await launch(target);
+  try {
+    const summary = await fetch(`${source.base}/api/roteiro/verificacao`).then(res => res.json());
+    assert.deepEqual(summary.missing, []);
+    assert.equal(summary.sceneItems[0].itemId, library[1].id);
+    assert.equal(summary.bytes, video.length);
+    const zip = await fetch(`${source.base}/api/roteiro/pacote`);
+    assert.equal(zip.status, 200);
+    const file = await zip.arrayBuffer();
+    const operator = await copy.connect();
+    const importFile = (revision: number, buffer = file) => {
+      const body = new FormData();
+      body.append('file', new Blob([buffer]), 'culto.cpro');
+      return fetch(`${copy.base}/api/roteiro/pacote`, { method: 'POST', headers: { 'x-roteiro-revisao': String(revision) }, body });
+    };
+    assert.equal((await importFile(2)).status, 409);
+    assert.equal((await importFile(0, file.slice(0, -11))).status, 422);
+    assert.equal((await operator.wait()).library[0].bpm, demo[0].bpm);
+    const blocked = path.join(target, 'roteiro.json.tmp');
+    await mkdir(blocked);
+    assert.equal((await importFile(0)).status, 500);
+    assert.deepEqual(await readdir(path.join(target, 'uploads')), []);
+    await rm(blocked, { recursive: true });
+    assert.equal((await importFile(0)).status, 200);
+    const imported = await operator.wait(state => state.revision === 1);
+    assert.equal(imported.display, 'black');
+    assert.deepEqual(imported.library.map(item => item.title), library.map(item => item.title));
+    assert.equal(imported.library[0].bpm, 122);
+    const media = path.basename(imported.library[0].look.video);
+    assert.deepEqual(await readFile(path.join(target, 'uploads', media)), video);
+    assert.equal(copy.service.isMediaUsed(media.toUpperCase()), true);
+    assert.equal((await importFile(1)).status, 200);
+    await operator.wait(state => state.revision === 2);
+    assert.deepEqual(await readdir(path.join(target, 'uploads')), [media]);
+    operator.send('cue', { cursor: { id: library[0].id, index: 1 } });
+    await operator.wait(state => state.display === 'text');
+    assert.equal((await importFile(2)).status, 409);
+    assert.equal((await fetch(`${copy.base}/api/roteiro/verificacao`, { headers: { Origin: 'https://example.test' } })).status, 403);
+    await writeFile(path.join(uploads, 'culto.mp4'), 'arquivo inválido');
+    const invalidMedia = await fetch(`${source.base}/api/roteiro/verificacao`).then(res => res.json());
+    assert.equal(invalidMedia.missing[0].reason, 'invalid');
+    assert.equal((await fetch(`${source.base}/api/roteiro/pacote`)).status, 409);
+  } finally {
+    await Promise.all([source.close(), copy.close()]);
+  }
+
+  const reopened = await launch(target);
+  try {
+    const restore = await (await reopened.connect()).wait();
+    assert.equal(restore.display, 'black');
+    assert.equal(restore.live, null);
+    assert.deepEqual(restore.resume, { id: library[0].id, index: 1 });
+    assert.equal((await (await reopened.connect('projection')).wait()).resume, undefined);
+  } finally { await reopened.close(); }
+
+  await writeFile(path.join(target, 'roteiro.json'), '{');
+  const recovered = await launch(target);
+  try {
+    const previous = await (await recovered.connect()).wait();
+    assert.equal(previous.recoveredLibrary, true);
+    assert.equal(previous.library[0].bpm, 122);
+    assert.equal(previous.display, 'black');
+  } finally {
+    await recovered.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

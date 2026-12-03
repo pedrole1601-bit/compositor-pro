@@ -25,9 +25,12 @@ Extraia o ZIP completo e abra **Compositor Pro.exe**. O aplicativo salva os rote
 - **Telas.** Em **Telas e retornos**, escolha o monitor, o modo de tela cheia e o enquadramento do público. Crie até 12 perfis de palco, cada um com monitor, layout, relógio, BPM e tamanho do texto. Salve e abra os retornos que quiser usar. A configuração automática prefere um monitor externo. Com um monitor, o telão automático abre em janela. `F11` alterna tela cheia.
 - **Controle e palco na rede local.** Em **Controle remoto**, escaneie o QR code no celular conectado ao mesmo Wi-Fi. Em **Telas e retornos**, use **Copiar link** para abrir um perfil de palco em outro dispositivo. **Encerrar acesso remoto** invalida os links. A sessão usa a porta TCP 47926 por padrão. Permita o aplicativo apenas na rede privada do Windows se o firewall solicitar.
 - **Banda.** Marque as batidas de entrada dos slides, por exemplo `1, 9, 17`. Coloque o primeiro slide no ar e clique em **Iniciar BPM** para seguir o tempo do item. Com uma entrada MIDI conectada, envie MIDI Start e Clock (24 pulsos por batida) para avançar e Stop para parar. As notas MIDI 60 e 61 avançam e voltam manualmente.
-- **Backup.** Exporte o roteiro em JSON pelo painel. Os vídeos ficam na biblioteca local. Ao mover para outro computador, copie a pasta `uploads` junto com os dados locais ou selecione os vídeos novamente. O editor de cenas continua aceitando os projetos JSON da edição anterior.
+- **Levar o culto para outro PC.** Use **Preparar pacote** para conferir os vídeos e baixar o roteiro com as mídias em um `.cpro`. No computador de destino, apague o telão e use **Importar**. O JSON continua disponível para transferir só o roteiro. Itens que usam uma cena do editor dependem do projeto local de cenas e aparecem no relatório.
+- **Retomada.** Depois de reiniciar, o telão começa preto. **Último slide na prévia** carrega a posição gravada. Pressione `Enter` quando estiver pronto para voltar ao ar. Se o roteiro salvo ficar ilegível, o app procura a última cópia válida.
 
 Para desenvolvimento, use Node.js 22.12 ou superior, instale as dependências com `npm ci` e rode `npm run desktop`. `npm run package:win` gera a pasta portátil em `release/`. `npm test` executa os testes de roteiro e sincronização das telas.
+
+O [contrato de operação e portabilidade](docs/operacao-api.md) descreve os endpoints e os estados usados pela interface.
 
 O restante do guia descreve a operação do editor de cenas e a integração opcional com o Holyrics.
 

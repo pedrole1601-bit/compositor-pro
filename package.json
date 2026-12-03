@@ -1,6 +1,6 @@
 {
   "name": "compositor-pro-v2",
-  "version": "3.0.0-beta.2",
+  "version": "3.0.0-beta.3",
   "description": "Operação ao vivo, projeção e composição visual para igrejas",
   "productName": "Compositor Pro",
   "main": "desktop/main.mjs",
@@ -12,10 +12,10 @@
     "build": "npm run build:server && npm run build:client",
     "build:server": "tsc",
     "build:client": "vite build",
-    "test": "tsx --test tests/show.test.ts",
+    "test": "tsx --test tests/show.test.ts tests/rundown.test.ts",
     "start": "node dist/server/server/index.js",
     "desktop": "npm run build && electron .",
-    "package:win": "npm run build && electron-packager . \"Compositor Pro\" --platform=win32 --arch=x64 --out=release --overwrite --prune=true --asar --icon=desktop/icon.ico \"--ignore=^/(?:src|docs|holyrics|release|uploads|upload-staging|tests|\\.git)($|/)\" \"--ignore=^/(?:roteiro|telas|compositor-config|compositor-triggers)\\.json\"",
+    "package:win": "npm run build && electron-packager . \"Compositor Pro\" --platform=win32 --arch=x64 --out=release --overwrite --prune=true --asar --icon=desktop/icon.ico \"--ignore=^/(?:src|docs|holyrics|release|uploads|upload-staging|tests|\\.git)($|/)\" \"--ignore=^/(?:roteiro|telas|retomada|compositor-config|compositor-triggers)\\.json\"",
     "lint": "eslint . --ext .ts",
     "format": "prettier --write \"src/**/*.{ts,html,css}\""
   },
@@ -23,7 +23,9 @@
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "qrcode": "^1.5.4",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",
@@ -32,6 +34,8 @@
     "@types/node": "^22.13.9",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.5.14",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "@typescript-eslint/eslint-plugin": "^8.26.0",
     "@typescript-eslint/parser": "^8.26.0",
     "concurrently": "^9.1.2",

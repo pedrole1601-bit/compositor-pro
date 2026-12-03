@@ -42,6 +42,7 @@ let midiAccess: MIDIAccess | undefined;
 let midiInput: MIDIInput | undefined;
 let ticks = 0;
 let previewTake = 0;
+let recoveryAnnounced = false;
 
 const send = connect('operator', message => {
   if (message.saved) {
@@ -62,6 +63,10 @@ const send = connect('operator', message => {
   if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
   if (message.state) {
     state = message.state;
+    if (state.recoveredLibrary && !recoveryAnnounced) {
+      recoveryAnnounced = true;
+      notice('O roteiro anterior foi recuperado. Confira o conteúdo antes de projetar.');
+    }
     render();
   }
   if (message.screensSaved) screens.saved();
@@ -198,6 +203,7 @@ function render(replay = false): void {
   element<HTMLButtonElement>('take').disabled ||= !selection;
   element<HTMLButtonElement>('edit').disabled ||= !selection;
   clockButton.disabled ||= !state.item;
+  element('resume-show').hidden = !online || !state.resume || (state.resume.id === selection?.id && state.resume.index === selection.index);
   if (state.transport?.source === 'clock') clockButton.textContent = 'Parar BPM';
   else clockButton.textContent = 'Iniciar BPM';
   element('transport-state').textContent = state.transport ? (state.transport.source === 'clock' ? `Relógio · ${state.item?.bpm} BPM` : `MIDI · Batida ${state.transport.beat}`) : 'Manual';
@@ -292,7 +298,44 @@ element('remove').onclick = async () => {
   }
 };
 
-element('backup').onclick = () => {
+element('resume-show').onclick = () => {
+  if (state.resume) {
+    selectItem(state.resume.id, state.resume.index);
+    element('take').focus();
+  }
+};
+
+const prepareDialog = element<HTMLDialogElement>('prepare-dialog');
+const archiveButton = element<HTMLButtonElement>('backup-package');
+const detailList = element('prepare-details');
+element('backup').onclick = async () => {
+  const status = element('prepare-status');
+  archiveButton.disabled = true;
+  detailList.replaceChildren();
+  detailList.hidden = true;
+  status.textContent = 'Conferindo os arquivos…';
+  prepareDialog.showModal();
+  try {
+    const response = await fetch('/api/roteiro/verificacao');
+    if (!response.ok) throw new Error();
+    const report: { missing: { title: string; file: string; reason: 'missing' | 'invalid' }[]; sceneItems: { title: string }[]; bytes: number } = await response.json();
+    status.textContent = !state.library.length ? 'Adicione itens ao roteiro.' : report.missing.length ? 'Há vídeos que precisam de atenção.' : 'Arquivos de vídeo localizados.';
+    const details = [...report.missing.map(entry => `${entry.title} · ${entry.reason === 'invalid' ? 'Vídeo inválido' : 'Vídeo ausente'} (${entry.file})`),
+      ...report.sceneItems.map(entry => `${entry.title} — usa uma cena do editor neste computador.`)];
+    if (report.bytes > 0) details.push(`Vídeos no pacote: ${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(report.bytes / 1024 ** 2)} MB`);
+    for (const detail of details) { const row = document.createElement('li'); row.textContent = detail; detailList.append(row); }
+    detailList.hidden = details.length === 0;
+    archiveButton.disabled = !state.library.length || report.missing.length > 0;
+  } catch { status.textContent = 'Não foi possível verificar o roteiro.'; }
+};
+archiveButton.onclick = () => {
+  const link = document.createElement('a');
+  link.href = '/api/roteiro/pacote';
+  link.download = 'Compositor-Pro-roteiro.cpro';
+  link.click();
+};
+
+element('backup-json').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, library: state.library }, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
@@ -306,6 +349,22 @@ importFile.onchange = async () => {
   importFile.value = '';
   if (!project) return;
   const revision = state.revision;
+  if (/\.(cpro|zip)$/i.test(project.name)) {
+    if (state.display !== 'black') return notice('Apague o telão com Esc antes de importar o pacote.');
+    if (!await confirm('Substituir roteiro?', 'O pacote importa o roteiro e seus vídeos. O roteiro atual fica disponível como cópia de recuperação.')) return;
+    const restore = element<HTMLButtonElement>('restore');
+    const body = new FormData();
+    body.append('file', project);
+    restore.disabled = true;
+    notice('Verificando e importando o pacote…');
+    try {
+      const response = await fetch('/api/roteiro/pacote', { method: 'POST', headers: { 'x-roteiro-revisao': String(revision) }, body });
+      const result = await response.json();
+      notice(response.ok ? 'Roteiro e vídeos importados.' : result.error ?? 'Falha ao importar o pacote.');
+    } catch { notice('A conexão falhou enquanto o pacote era importado.'); }
+    finally { restore.disabled = !online; }
+    return;
+  }
   try {
     if (project.size > 2_000_000) throw new Error();
     const data = JSON.parse(await project.text());

@@ -21,7 +21,7 @@
       <div class="section-top"><h1 id="rundown-title">Roteiro</h1><button id="add" class="icon-button" title="Novo item" aria-label="Novo item">+</button></div>
       <label class="sr-only" for="search">Buscar no roteiro</label><input type="search" id="search" placeholder="Buscar no roteiro…">
       <div id="rundown" class="rundown-list"></div>
-      <div class="rundown-foot"><button id="backup">Exportar</button><button id="restore">Importar</button><input id="import-file" type="file" accept=".json,application/json" hidden></div>
+      <div class="rundown-foot"><button id="backup">Preparar pacote</button><button id="restore">Importar</button><input id="import-file" type="file" accept=".json,.cpro,.zip,application/json,application/zip" hidden></div>
     </aside>
 
     <section class="show-desk" aria-label="Operação ao vivo">
@@ -49,6 +49,7 @@
         <button id="clock" title="Avança pelas batidas marcadas com o BPM do item">Iniciar BPM</button>
         <button id="midi" title="Receber o relógio de um dispositivo MIDI">Conectar MIDI</button>
         <label id="midi-field" hidden>Entrada <select id="midi-device"></select></label>
+        <button id="resume-show" hidden>Último slide na prévia</button>
       </footer>
       <section class="slides" aria-labelledby="item-title">
         <div class="section-top"><div><span class="eyebrow" id="item-kind">SLIDES</span><h2 id="item-title">Escolha um item</h2></div><span id="slide-count"></span></div>
@@ -130,6 +131,11 @@
     </article>
   </template>
   <dialog id="confirm-dialog" class="pair-dialog"><form method="dialog"><header class="dialog-head"><h2 id="confirm-title"></h2></header><p class="pair-body" id="confirm-message"></p><footer class="dialog-actions"><button value="cancel" autofocus>Cancelar</button><button value="confirm" class="danger">Confirmar</button></footer></form></dialog>
+  <dialog id="prepare-dialog" aria-labelledby="prepare-title">
+    <header class="dialog-head"><h2 id="prepare-title">Verificação do roteiro</h2><button data-close="prepare-dialog" class="icon-button" aria-label="Fechar">×</button></header>
+    <div class="pair-body"><p id="prepare-status" role="status"></p><ul id="prepare-details" hidden></ul></div>
+    <footer class="dialog-actions"><button id="backup-json">Só roteiro (JSON)</button><button id="backup-package" class="primary" disabled>Exportar com vídeos</button></footer>
+  </dialog>
   <p id="notice" class="notice" role="status" hidden></p>
   <script type="module" src="./operator.ts"></script>
 </body>

@@ -77,6 +77,8 @@ export interface ShowState {
   item: ShowItem | null;
   next: { title: string; slide: Slide } | null;
   take: number;
+  resume?: Cursor | null;
+  recoveredLibrary?: boolean;
 }
 
 export const defaultLook: Look = {
