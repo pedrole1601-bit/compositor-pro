@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Controle · Compositor Pro</title></head>
+<body class="audience remote" data-role="remote">
+  <main class="handset">
+    <header class="view-header"><strong>Compositor Pro</strong><span id="connection" role="status">Conectando</span></header>
+    <section><span class="view-label">No ar</span><h1 id="now-title">Aguardando apresentação</h1><p id="now-text" class="current-text"></p></section>
+    <div class="remote-buttons"><button data-step="-1">← Anterior</button><button data-step="1" class="primary">Próximo →</button></div>
+    <div class="remote-modes"><button data-mode="text">Texto</button><button data-mode="background">Só fundo</button><button data-mode="black">Preto</button></div>
+    <section class="up-next"><span class="view-label">A seguir</span><h2 id="next-title"></h2><p id="next-text"></p></section>
+  </main>
+  <script type="module" src="./audience.ts"></script>
+</body>
+</html>

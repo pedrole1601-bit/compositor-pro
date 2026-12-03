@@ -4,7 +4,7 @@
 
 # Compositor Pro
 
-**Sistema de composição visual em tempo real para o Holyrics**
+**Aplicativo independente de projeção, operação ao vivo e composição visual**
 
 Crie cenas com múltiplos frames (câmera, vídeo, imagem, texto, relógio, contador, cor, URL e feed do Holyrics), controle tudo pelo painel e exiba no telão da igreja — com transições suaves e gatilhos automáticos.
 
@@ -13,6 +13,23 @@ Crie cenas com múltiplos frames (câmera, vídeo, imagem, texto, relógio, cont
 [![Holyrics 2.24.0+](https://img.shields.io/badge/Holyrics-2.24.0%2B-orange.svg)](https://holyrics.com.br/)
 
 </div>
+
+---
+
+## Aplicativo para Windows
+
+Extraia o ZIP completo e abra **Compositor Pro.exe**. O aplicativo salva os roteiros, as telas e as mídias nos dados locais do Windows. O ZIP inclui o necessário para rodar e a operação funciona sem internet.
+
+- **Operação.** Adicione letras, passagens e avisos ao roteiro. Separe cada slide com uma linha em branco e use `[Refrão]` ou `[Verso 1]` para nomeá-lo. Selecione um slide na prévia e clique em **Colocar no ar**. As setas navegam no ar. **Texto**, **Só fundo** e **Preto** controlam a saída do público.
+- **Visual.** No editor de item, ajuste cor, velocidade, escurecimento, tamanho e entrada do texto. Escolha um fundo gerado ao vivo, envie um vídeo MP4 ou WebM em loop ou use a cena do compositor. As passagens aceitam texto e referência digitados.
+- **Telas.** Em **Telas e retornos**, escolha o monitor, o modo de tela cheia e o enquadramento do público. Crie até 12 perfis de palco, cada um com monitor, layout, relógio, BPM e tamanho do texto. Salve e abra os retornos que quiser usar. A configuração automática prefere um monitor externo. Com um monitor, o telão automático abre em janela. `F11` alterna tela cheia.
+- **Controle e palco na rede local.** Em **Controle remoto**, escaneie o QR code no celular conectado ao mesmo Wi-Fi. Em **Telas e retornos**, use **Copiar link** para abrir um perfil de palco em outro dispositivo. **Encerrar acesso remoto** invalida os links. A sessão usa a porta TCP 47926 por padrão. Permita o aplicativo apenas na rede privada do Windows se o firewall solicitar.
+- **Banda.** Marque as batidas de entrada dos slides, por exemplo `1, 9, 17`. Coloque o primeiro slide no ar e clique em **Iniciar BPM** para seguir o tempo do item. Com uma entrada MIDI conectada, envie MIDI Start e Clock (24 pulsos por batida) para avançar e Stop para parar. As notas MIDI 60 e 61 avançam e voltam manualmente.
+- **Backup.** Exporte o roteiro em JSON pelo painel. Os vídeos ficam na biblioteca local. Ao mover para outro computador, copie a pasta `uploads` junto com os dados locais ou selecione os vídeos novamente. O editor de cenas continua aceitando os projetos JSON da edição anterior.
+
+Para desenvolvimento, use Node.js 22.12 ou superior, instale as dependências com `npm ci` e rode `npm run desktop`. `npm run package:win` gera a pasta portátil em `release/`. `npm test` executa os testes de roteiro e sincronização das telas.
+
+O restante do guia descreve a operação do editor de cenas e a integração opcional com o Holyrics.
 
 ---
 

@@ -7,7 +7,7 @@ const __dirname = resolve(__filename, '..');
 
 export default defineConfig({
   root: '.',
-  base: './',
+  base: '/',
   build: {
     outDir: resolve(__dirname, 'dist/public'),
     emptyOutDir: true,
@@ -15,6 +15,10 @@ export default defineConfig({
       input: {
         telao: resolve(__dirname, 'index.html'),
         painel: resolve(__dirname, 'src/painel/painel.html'),
+        apresentar: resolve(__dirname, 'src/show/operator.html'),
+        projecao: resolve(__dirname, 'src/show/projection.html'),
+        controle: resolve(__dirname, 'src/show/remote.html'),
+        palco: resolve(__dirname, 'src/show/stage.html'),
       },
     },
   },
@@ -24,6 +28,8 @@ export default defineConfig({
       '/api': 'http://localhost:3000',
       '/uploads': 'http://localhost:3000',
       '/video': 'http://localhost:3000',
+      '/show-live': { target: 'ws://localhost:3000', ws: true },
+      '/legacy-live': { target: 'ws://localhost:3000', ws: true },
     },
   },
   resolve: {

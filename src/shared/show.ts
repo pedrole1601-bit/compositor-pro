@@ -1,0 +1,97 @@
+export const effects = { corte: 'Corte', dissolve: 'Dissolução', revelar: 'Revelação em linhas', foco: 'Foco suave' };
+export const backgrounds = { aurora: 'Aurora', nevoa: 'Névoa', ondas: 'Ondas de luz', video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto' };
+export const kinds = { letra: 'Letra', passagem: 'Passagem', aviso: 'Aviso' };
+
+export interface Slide {
+  label: string;
+  text: string;
+  beat: number | null;
+}
+
+export interface Look {
+  background: keyof typeof backgrounds;
+  color: string;
+  speed: number;
+  shade: number;
+  size: number;
+  effect: keyof typeof effects;
+  duration: number;
+  video: string;
+}
+
+export interface ShowItem {
+  id: string;
+  title: string;
+  kind: keyof typeof kinds;
+  reference: string;
+  bpm: number;
+  slides: Slide[];
+  look: Look;
+}
+
+export interface Cursor { id: string; index: number }
+export interface Transport { source: 'clock' | 'midi'; startedAt: number; beat: number }
+export interface ProjectionSettings { monitor: string; fullscreen: boolean; fit: 'letterbox' | 'fill' }
+export interface StageScreen {
+  id: string;
+  name: string;
+  monitor: string;
+  fullscreen: boolean;
+  layout: 'stack' | 'columns' | 'current';
+  clock: boolean;
+  tempo: boolean;
+  size: number;
+}
+export interface ScreenSettings { projection: ProjectionSettings; stages: StageScreen[]; revision: number }
+export const defaultStage: StageScreen = {
+  id: 'principal', name: 'Retorno principal', monitor: 'window', fullscreen: false,
+  layout: 'stack', clock: true, tempo: true, size: 100,
+};
+export const defaultScreens: ScreenSettings = {
+  projection: { monitor: 'auto', fullscreen: true, fit: 'letterbox' }, stages: [defaultStage], revision: 0,
+};
+export interface ShowState {
+  library: ShowItem[];
+  screens: ScreenSettings;
+  revision: number;
+  live: Cursor | null;
+  display: 'text' | 'background' | 'black';
+  transport: Transport | null;
+  item: ShowItem | null;
+  next: { title: string; slide: Slide } | null;
+}
+
+export const defaultLook: Look = {
+  background: 'aurora', color: '#7187f5', speed: 1, shade: 30, size: 100,
+  effect: 'revelar', duration: 740, video: '',
+};
+
+export const demo: ShowItem[] = [
+  {
+    id: 'exemplo-louvor', title: 'Canto de esperança', kind: 'letra', reference: '', bpm: 84,
+    look: { ...defaultLook }, slides: [
+      { label: 'Verso 1', text: 'Quando a manhã se abre\nRenovamos nossa voz', beat: 1 },
+      { label: 'Refrão', text: 'A esperança nos reúne\nUma só canção em nós', beat: 9 },
+      { label: 'Ponte', text: 'Em cada passo de fé\nA tua luz nos conduz', beat: 17 },
+    ],
+  },
+  {
+    id: 'exemplo-passagem', title: 'Salmo 46', kind: 'passagem', reference: 'Salmo 46:10', bpm: 80,
+    look: { ...defaultLook, background: 'nevoa', color: '#d98d64', effect: 'foco' },
+    slides: [{ label: '', text: 'Aquietai-vos e sabei\nque eu sou Deus.', beat: null }],
+  },
+];
+
+export function markedSlide(slides: Slide[], beat: number): number {
+  return slides.findLastIndex(slide => slide.beat !== null && slide.beat <= beat);
+}
+
+export function adjacent(library: ShowItem[], cursor: Cursor, step: -1 | 1): Cursor | null {
+  const position = library.findIndex(item => item.id === cursor.id);
+  const current = library[position];
+  if (!current) return null;
+  const index = cursor.index + step;
+  if (index >= 0 && index < current.slides.length) return { id: current.id, index };
+  const next = library[position + step];
+  return next ? { id: next.id, index: step === 1 ? 0 : next.slides.length - 1 } : null;
+}

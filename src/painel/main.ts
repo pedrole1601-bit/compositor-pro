@@ -324,7 +324,7 @@ class PainelEngine {
         if (this.ws) { this.wsManualClose = true; this.ws.close(); }
         this.wsManualClose = false;
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        this.ws = new WebSocket(`${proto}//${location.hostname}:3001`);
+        this.ws = new WebSocket(`${proto}//${location.host}/legacy-live`);
 
         this.ws.addEventListener('open', () => {
             this.wsReconnectDelay = 1000;

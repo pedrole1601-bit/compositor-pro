@@ -5,3 +5,11 @@ dist/
 .DS_Store
 thumbs.db
 uploads/
+upload-staging/
+roteiro.json
+roteiro.json.tmp
+telas.json
+telas.json.tmp
+compositor-config.json
+compositor-triggers.json
+release/

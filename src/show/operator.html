@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compositor Pro</title>
+</head>
+<body class="operator">
+  <header class="topbar">
+    <a class="brand" href="/apresentar"><img src="../../docs/logo.png" alt="">Compositor <strong>Pro</strong></a>
+    <nav aria-label="Espaços de trabalho"><span class="current" aria-current="page">Operação</span><a href="/painel">Editor de cenas</a></nav>
+    <div class="top-actions">
+      <span id="connection" class="connection" role="status">Conectando</span>
+      <button id="screens">Telas e retornos</button>
+      <button id="pair">Controle remoto</button>
+      <button id="screen" class="primary">Abrir telão <span aria-hidden="true">↗</span></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="rundown" aria-labelledby="rundown-title">
+      <div class="section-top"><h1 id="rundown-title">Roteiro</h1><button id="add" class="icon-button" title="Novo item" aria-label="Novo item">+</button></div>
+      <label class="sr-only" for="search">Buscar no roteiro</label><input type="search" id="search" placeholder="Buscar no roteiro…">
+      <div id="rundown" class="rundown-list"></div>
+      <div class="rundown-foot"><button id="backup">Exportar</button><button id="restore">Importar</button><input id="import-file" type="file" accept=".json,application/json" hidden></div>
+    </aside>
+
+    <section class="show-desk" aria-label="Operação ao vivo">
+      <div class="monitors">
+        <section class="monitor" aria-labelledby="preview-title">
+          <div class="monitor-head"><h2 id="preview-title"><span class="status-dot preview-dot"></span>Prévia</h2><span id="preview-name" class="monitor-name"></span></div>
+          <div class="monitor-body"><div id="preview" class="composition"></div></div>
+          <div class="monitor-actions"><button id="edit">Editar item</button><button id="take" class="primary">Colocar no ar <kbd>Enter</kbd></button></div>
+        </section>
+        <section class="monitor live-monitor" aria-labelledby="live-title">
+          <div class="monitor-head"><h2 id="live-title"><span class="status-dot live-dot"></span>No ar</h2><span id="live-name" class="monitor-name"></span></div>
+          <div class="monitor-body"><div id="live" class="composition"></div></div>
+          <div class="monitor-actions">
+            <div class="segments" aria-label="Visibilidade do telão">
+              <button data-mode="text">Texto</button><button data-mode="background">Só fundo</button><button data-mode="black">Preto</button>
+            </div>
+            <div class="segments" aria-label="Navegação ao vivo">
+              <button data-step="-1" aria-label="Slide anterior" title="Anterior (←)">←</button><button data-step="1" aria-label="Próximo slide" title="Próximo (→)">→</button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <footer class="sync-bar">
+        <div class="sync-caption"><strong>Sincronia de banda</strong><span id="transport-state">Manual</span></div>
+        <button id="clock" title="Avança pelas batidas marcadas com o BPM do item">Iniciar BPM</button>
+        <button id="midi" title="Receber o relógio de um dispositivo MIDI">Conectar MIDI</button>
+        <label id="midi-field" hidden>Entrada <select id="midi-device"></select></label>
+      </footer>
+      <section class="slides" aria-labelledby="item-title">
+        <div class="section-top"><div><span class="eyebrow" id="item-kind">SLIDES</span><h2 id="item-title">Escolha um item</h2></div><span id="slide-count"></span></div>
+        <div id="slides" class="slide-grid"></div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="editor">
+    <form id="editor-form" class="editor-form">
+      <header class="dialog-head"><h2 id="editor-title">Editar item</h2><button type="button" data-close="editor" class="icon-button" aria-label="Fechar">×</button></header>
+      <div class="editor-body">
+        <section class="editor-content">
+          <label>Título<input name="title" maxlength="120" required></label>
+          <div class="fields"><label>Tipo<select name="kind"></select></label><label>Referência<input name="reference" maxlength="120" placeholder="Ex. Salmo 46:10"></label></div>
+          <label>Texto dos slides<textarea name="text" rows="8" required aria-describedby="text-help" placeholder="[Verso 1]&#10;Primeira linha&#10;Segunda linha&#10;&#10;[Refrão]&#10;…"></textarea></label>
+          <p id="text-help" class="hint">Separe os slides com uma linha em branco. Use <code>[Refrão]</code> para nomear um bloco.</p>
+          <div class="fields tempo"><label>BPM<input name="bpm" type="number" min="30" max="250" required></label><label>Batida de cada slide<input name="beats" placeholder="1, 9, 17" aria-describedby="beats-help"></label></div>
+          <p id="beats-help" class="hint">Use vírgulas. Deixe uma posição vazia para pular a marcação de um slide.</p>
+        </section>
+        <section class="editor-look" aria-label="Visual do item">
+          <div id="look-preview" class="composition"></div>
+          <div class="fields"><label>Fundo<select name="background"></select></label><label>Cor do fundo<input name="color" type="color"></label></div>
+          <div id="video-fields" hidden><label>Vídeo salvo<select name="video"></select></label><label class="upload-button">Enviar vídeo<input id="video-file" type="file" accept="video/mp4,video/webm,.mp4,.webm"></label><span id="upload-status" class="hint" role="status"></span></div>
+          <div class="fields"><label>Velocidade <output for="look-speed"></output><input id="look-speed" name="speed" type="range" min="0.25" max="3" step="0.05"></label><label>Escurecer <output for="look-shade"></output><input id="look-shade" name="shade" type="range" min="0" max="85"></label></div>
+          <div class="fields"><label>Entrada do texto<select name="effect"></select></label><label>Tamanho <output for="look-size"></output><input id="look-size" name="size" type="range" min="60" max="140"></label></div>
+          <label>Duração da entrada <output for="look-duration"></output><input id="look-duration" name="duration" type="range" min="100" max="2000" step="20"></label>
+        </section>
+      </div>
+      <footer class="dialog-actions"><button type="button" id="remove" class="danger">Excluir do roteiro</button><div class="spacer"></div><button type="button" id="move-up">Subir</button><button type="button" id="move-down">Descer</button><button id="save" class="primary" type="submit">Salvar item</button></footer>
+      <p id="editor-error" class="dialog-error" role="alert"></p>
+    </form>
+  </dialog>
+
+  <dialog id="pair-dialog" class="pair-dialog">
+    <header class="dialog-head"><h2>Controle remoto</h2><button data-close="pair-dialog" class="icon-button" aria-label="Fechar">×</button></header>
+    <div class="pair-body"><p>Conecte o celular ao mesmo Wi‑Fi do computador e escaneie o QR code.</p><label>Endereço do computador<select id="addresses"></select></label><img id="qr" width="192" height="192" alt="QR code do controle remoto" hidden><p id="pair-status" role="status"></p><div class="pair-links"><button id="copy-remote">Copiar link do controle</button><button id="copy-stage">Copiar link do palco</button></div></div>
+    <footer class="dialog-actions"><button id="unpair" class="danger">Encerrar acesso remoto</button></footer>
+  </dialog>
+  <dialog id="screens-dialog" class="screens-dialog">
+    <form id="screens-form">
+      <header class="dialog-head"><h2>Telas e retornos de palco</h2><button type="button" data-close="screens-dialog" class="icon-button" aria-label="Fechar">×</button></header>
+      <div class="screens-body">
+        <section aria-labelledby="projection-title"><h3 id="projection-title">Telão do público</h3><div class="screen-options"><label>Monitor<select id="projection-monitor"></select></label><label>Enquadramento<select id="projection-fit"><option value="letterbox">Manter 16:9</option><option value="fill">Preencher a tela</option></select></label><label class="checkbox"><input id="projection-fullscreen" type="checkbox">Tela cheia</label></div></section>
+        <section aria-labelledby="stage-title"><div class="section-top"><h3 id="stage-title">Retornos de palco</h3><button type="button" id="add-stage">+ Adicionar retorno</button></div><div id="stage-profiles"></div></section>
+      </div>
+      <p id="screens-status" class="dialog-error" role="status"></p>
+      <footer class="dialog-actions"><button type="button" id="refresh-monitors">Atualizar monitores</button><div class="spacer"></div><button id="save-screens" type="submit" class="primary">Salvar telas</button></footer>
+    </form>
+  </dialog>
+  <template id="stage-template">
+    <article class="screen-profile">
+      <div class="screen-options"><label>Nome do retorno<input data-stage="name" maxlength="80" required></label><label>Monitor<select data-stage="monitor"></select></label><label>Layout<select data-stage="layout"><option value="stack">Atual e próximo empilhados</option><option value="columns">Atual e próximo lado a lado</option><option value="current">Somente o atual</option></select></label></div>
+      <div class="screen-options screen-flags"><label class="checkbox"><input data-stage="fullscreen" type="checkbox">Tela cheia</label><label class="checkbox"><input data-stage="clock" type="checkbox">Relógio</label><label class="checkbox"><input data-stage="tempo" type="checkbox">BPM</label><label class="screen-size">Tamanho do texto<input data-stage="size" type="range" min="60" max="170"></label></div>
+      <div class="screen-tools"><button type="button" data-open>Abrir retorno ↗</button><button type="button" data-copy>Copiar link</button><button type="button" class="danger" data-remove>Remover</button></div>
+    </article>
+  </template>
+  <dialog id="confirm-dialog" class="pair-dialog"><form method="dialog"><header class="dialog-head"><h2 id="confirm-title"></h2></header><p class="pair-body" id="confirm-message"></p><footer class="dialog-actions"><button value="cancel" autofocus>Cancelar</button><button value="confirm" class="danger">Confirmar</button></footer></form></dialog>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <script type="module" src="./operator.ts"></script>
+</body>
+</html>

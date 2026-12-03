@@ -1,0 +1,57 @@
+import './show.css';
+import { connect, element } from './connection.js';
+import { composition } from './composition.js';
+import { defaultStage } from '../shared/show.js';
+
+const role = document.body.dataset.role!;
+
+if (role === 'projection') {
+  const render = composition(element('projection'));
+  connect('projection', ({ state }) => {
+    if (state) {
+      document.body.dataset.fit = state.screens.projection.fit;
+      render(state.item, state.live, state.display);
+    }
+  }, () => {});
+  document.addEventListener('dblclick', () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen();
+  });
+} else {
+  const controls = [...document.querySelectorAll<HTMLButtonElement>('button[data-step],button[data-mode]')];
+  controls.forEach(button => { button.disabled = true; });
+  const send = connect(role, ({ state }) => {
+    if (!state) return;
+    element('now-title').textContent = state.item?.title ?? 'Aguardando apresentação';
+    element('now-text').textContent = state.live && state.item ? state.item.slides[state.live.index].text : '';
+    element('next-title').textContent = state.next?.title ?? 'Fim do roteiro';
+    element('next-text').textContent = state.next?.slide.text ?? '';
+    if (role === 'stage') {
+      const profile = state.screens.stages[0] ?? defaultStage;
+      document.title = `${profile.name} · Compositor Pro`;
+      document.querySelector('.view-header strong')!.textContent = profile.name;
+      document.body.dataset.layout = profile.layout;
+      document.body.style.setProperty('--stage-scale', String(profile.size / 100));
+      element('time').hidden = !profile.clock;
+      element('tempo').hidden = !profile.tempo;
+      element('tempo').textContent = state.item ? `${state.item.bpm} BPM · ${state.transport?.source === 'midi' ? 'MIDI' : state.transport ? 'Relógio' : 'Manual'}` : '';
+    }
+    controls.forEach(button => {
+      if (button.dataset.mode) button.setAttribute('aria-pressed', String(button.dataset.mode === state.display));
+    });
+  }, (online, invalid) => {
+    element('connection').textContent = online ? 'Conectado' : invalid ? 'Abra um novo link no painel' : 'Reconectando';
+    controls.forEach(button => { button.disabled = !online; });
+  });
+  for (const button of controls) {
+    button.addEventListener('click', () => {
+      if (button.dataset.step) send('step', { step: Number(button.dataset.step) });
+      if (button.dataset.mode) send('display', { mode: button.dataset.mode });
+    });
+  }
+  if (role === 'stage') {
+    const updateClock = () => { element('time').textContent = new Date().toLocaleTimeString('pt-BR'); };
+    updateClock();
+    setInterval(updateClock, 1000);
+  }
+}

@@ -6,7 +6,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
 import { validateMagicBytes } from './validators.js';
-import { videoStreamHandler } from './streaming.js';
+import { isLocal, setupShow } from './show.js';
 import { exec } from 'child_process';
 import os from 'os';
 
@@ -15,11 +15,14 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const httpServer = createServer(app);
-const wss = new WebSocketServer({ port: 3001 });
+const desktop = process.env.COMPOSITOR_DESKTOP === '1';
+const wss = new WebSocketServer(desktop ? { noServer: true } : { port: 3001 });
 
 // ── Configurações ──
-const HTTP_PORT = 3000;
+const HTTP_PORT = Number(process.env.COMPOSITOR_PORT || 3000);
 const PIN = process.env.APP_PIN || '1234';
+const dataPath = path.resolve(process.env.COMPOSITOR_DATA_DIR || '.');
+const publicPath = path.resolve(__dirname, '../../public');
 
 // ── Estado em memória ──
 interface AppState {
@@ -66,17 +69,17 @@ const state: AppState = {
   resolucao: { width: 1920, height: 1080 },
   transicao: { tipo: 'fade', duracao: 500 },
   holyrics: {
-    ip: '172.17.2.124',
+    ip: '',
     port: 8091,
-    token: 'WBDrjqrZmflyekpw',
+    token: '',
     connected: false,
   },
   triggers: [],
 };
 
 // ── Persistência de triggers ──
-const triggersFile = path.resolve('compositor-triggers.json');
-const configFile = path.resolve('compositor-config.json');
+const triggersFile = path.join(dataPath, 'compositor-triggers.json');
+const configFile = path.join(dataPath, 'compositor-config.json');
 
 function loadPersistedData(): void {
   try {
@@ -127,15 +130,33 @@ function uid(): string {
 }
 
 // ── Uploads ──
-const uploadsDir = path.resolve('uploads');
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+const uploadsDir = path.join(dataPath, 'uploads');
+const uploadStaging = path.join(dataPath, 'upload-staging');
+fs.mkdirSync(uploadsDir, { recursive: true });
+fs.mkdirSync(uploadStaging, { recursive: true });
 
 const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 2 * 1024 * 1024 * 1024 },
+  dest: uploadStaging,
+  limits: { fileSize: 2 * 1024 * 1024 * 1024, files: 1, fields: 0 },
 });
 
 // ── Middlewares ──
+setupShow(app, httpServer, publicPath, dataPath, HTTP_PORT);
+httpServer.on('upgrade', (req, socket, head) => {
+  if (req.url !== '/legacy-live') return;
+  if ((desktop && !isLocal(req)) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, client => wss.emit('connection', client, req));
+});
+if (desktop) {
+  app.use((req, res, next) => {
+    if (!isLocal(req)) {
+      if ((req.method === 'GET' || req.method === 'HEAD') && req.path.startsWith('/assets/')) return next();
+      return res.sendStatus(404);
+    }
+    if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return res.sendStatus(403);
+    next();
+  });
+}
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -195,7 +216,7 @@ app.post('/api/compositor/launch', (_req, res) => {
     status: 'ok',
     painel: `http://${hostname}:${HTTP_PORT}/painel`,
     telao: `http://${hostname}:${HTTP_PORT}/`,
-    websocket: `ws://${hostname}:3001`,
+    websocket: desktop ? `ws://127.0.0.1:${HTTP_PORT}/legacy-live` : `ws://${hostname}:3001`,
     message: 'Compositor Pro iniciado. Abra o painel e o telão nas URLs acima.',
   });
 });
@@ -551,34 +572,34 @@ app.delete('/api/midias/:nome', (req, res) => {
   }
 });
 
-app.post('/api/upload', upload.single('file'), (req: any, res) => {
-  if (!req.file) return res.status(400).json({ error: 'Nenhum arquivo enviado' });
-
-  const validation = validateMagicBytes(req.file.buffer);
-  if (!validation.success) {
-    return res.status(400).json({ error: 'Tipo de arquivo não suportado' });
-  }
-
-  const originalName = req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const filename = `${Date.now()}-${originalName}.${validation.ext}`;
-  const filePath = path.join(uploadsDir, filename);
-
-  fs.writeFileSync(filePath, req.file.buffer);
-
-  res.json({
-    sucesso: true,
-    url: `/uploads/${filename}`,
-    nome: filename,
-    tipo: validation.mime,
-    tamanho: req.file.size,
+app.post('/api/upload', (req, res, next) => {
+  upload.single('file')(req, res, error => {
+    if (!error) return next();
+    res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: 'Envie um arquivo de mídia de até 2 GB.' });
   });
+}, (req, res, next) => {
+  const file = req.file;
+  if (!file) return res.status(400).json({ error: 'Nenhum arquivo enviado' });
+  try {
+    const header = Buffer.alloc(16);
+    const fd = fs.openSync(file.path, 'r');
+    try { fs.readSync(fd, header); } finally { fs.closeSync(fd); }
+    const validation = validateMagicBytes(header);
+    if (!validation.success) return res.status(400).json({ error: 'Tipo de arquivo não suportado' });
+    const basename = path.parse(file.originalname).name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    const filename = `${uid()}-${basename}.${validation.ext}`;
+    fs.renameSync(file.path, path.join(uploadsDir, filename));
+    res.json({ sucesso: true, url: `/uploads/${filename}`, nome: filename, tipo: validation.mime, tamanho: file.size });
+  } catch (error) {
+    next(error);
+  } finally {
+    fs.rmSync(file.path, { force: true });
+  }
 });
 
-app.get('/video/:filename', videoStreamHandler);
+app.use('/video', express.static(uploadsDir, { fallthrough: false }));
 
 // ── Arquivos estáticos ──
-const publicPath = path.resolve(__dirname, '../../public');
-
 app.use('/uploads', express.static(uploadsDir));
 app.use(express.static(publicPath));
 
@@ -597,6 +618,21 @@ app.get('/{*path}', (_req, res) => {
 });
 
 // ── Servidor HTTP ──
+export const ready = new Promise<void>((resolve, reject) => {
+  httpServer.once('error', reject);
+  wss.once('error', reject);
+  httpServer.once('listening', onListening);
+  wss.once('listening', onListening);
+  function onListening() {
+    if (httpServer.listening && (desktop || wss.address())) resolve();
+  }
+});
+
+if (!desktop) void ready.catch(error => {
+  console.error('[Servidor]', error.message);
+  process.exit(1);
+});
+
 httpServer.listen(HTTP_PORT, () => {
   const ip = getLocalIP();
   console.log('');
@@ -606,7 +642,7 @@ httpServer.listen(HTTP_PORT, () => {
   console.log(`  ║  HTTP:      http://${ip}:${HTTP_PORT}`.padEnd(49) + '║');
   console.log(`  ║  Painel:    http://${ip}:${HTTP_PORT}/painel`.padEnd(49) + '║');
   console.log(`  ║  Telão:     http://${ip}:${HTTP_PORT}/`.padEnd(49) + '║');
-  console.log(`  ║  WebSocket: ws://${ip}:3001`.padEnd(49) + '║');
+  console.log(`  ║  WebSocket: ws://${ip}:${desktop ? `${HTTP_PORT}/legacy-live` : 3001}`.padEnd(49) + '║');
   console.log('  ╠══════════════════════════════════════════════╣');
   console.log('  ║  Holyrics API Endpoints:                     ║');
   console.log(`  ║  POST /api/compositor/launch`.padEnd(49) + '║');
