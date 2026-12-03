@@ -7,6 +7,7 @@ import type { PairLink } from './connection.js';
 import { composition } from './composition.js';
 import { openProjection, screenControls } from './screens.js';
 import { createStudio } from './studio.js';
+import { setupToolbox } from './toolbox.js';
 
 const editor = element<HTMLDialogElement>('editor');
 const form = element<HTMLFormElement>('editor-form');
@@ -58,7 +59,7 @@ const send = connect('operator', message => {
     saveButton.disabled = false;
     if (element<HTMLDialogElement>('screens-dialog').open) screens.error(message.error);
     else if (editor.open) element('editor-error').textContent = message.error;
-    else if (!studio.error(message.error)) notice(message.error);
+    else if (!toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
   }
   if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
   if (message.state) {
@@ -89,10 +90,14 @@ const send = connect('operator', message => {
     if (editor.open) element('editor-error').textContent = 'Conexão interrompida. Confira o roteiro ao reconectar.';
   }
   if (!connected && element<HTMLDialogElement>('screens-dialog').open) screens.error('Conexão interrompida.');
-  if (!connected) studio.error('Conexão interrompida. Confira o visual ao reconectar.');
+  if (!connected) {
+    studio.error('Conexão interrompida. Confira o visual ao reconectar.');
+    drawLive.resetTransition();
+  }
   render();
 });
 const studio = createStudio(send, render, () => state.revision);
+const toolbox = setupToolbox(send, url => studio.useVideo(url));
 
 const screens = screenControls(() => state.screens, send, () => {
   const current = links[Number(selectAddress.value)] ?? links[0];
@@ -198,6 +203,7 @@ function render(replay = false): void {
   if (replay) previewTake += 1;
   drawPreview(studio.show(item ?? null, online), selection, 'text', previewTake);
   drawLive(state.item, state.live, state.display, state.take);
+  toolbox.update(state, online);
 
   for (const button of [...buttons, ...modes, ...steps]) button.disabled = !online;
   element<HTMLButtonElement>('take').disabled ||= !selection;

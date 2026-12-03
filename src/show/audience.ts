@@ -1,18 +1,25 @@
 import './show.css';
 import { connect, element } from './connection.js';
 import { composition } from './composition.js';
+import { mountOnAir } from './onair.js';
 import { defaultStage } from '../shared/show.js';
 
 const role = document.body.dataset.role!;
 
 if (role === 'projection') {
   const render = composition(element('projection'));
+  const showOverlay = mountOnAir(element('projection'));
+  let resync = true;
   const send = connect('projection', ({ state }) => {
     if (state) {
       document.body.dataset.fit = state.screens.projection.fit;
-      render(state.item, state.live, state.display, state.take);
+      render(state.item, state.live, state.display, state.take, !resync);
+      showOverlay(state.display === 'black' ? null : state.overlay);
+      resync = false;
     }
-  }, () => {});
+  }, online => {
+    if (!online) { resync = true; render.resetTransition(); }
+  });
   document.addEventListener('keydown', event => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Escape') { event.preventDefault(); send('display', { mode: 'black' }); }

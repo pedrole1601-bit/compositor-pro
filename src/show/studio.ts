@@ -2,7 +2,7 @@ import { effects, generated, sources } from '../shared/show.js';
 import type { Cursor, Generated, Look, ShowItem } from '../shared/show.js';
 import { element } from './connection.js';
 
-const ranges = { speed: '×', shade: '%', intensity: '%', size: '%', duration: ' ms', stagger: ' ms' } as const;
+const ranges = { speed: '×', shade: '%', intensity: '%', size: '%', duration: ' ms', stagger: ' ms', vignette: '%', grain: '%' } as const;
 const defaults = { intensity: 68, stagger: 75 };
 const sameLook = (first: Look, second: Look) => JSON.stringify(first) === JSON.stringify(second);
 
@@ -17,6 +17,7 @@ export function createStudio(
   const source = element<HTMLSelectElement>('background-source');
   const video = element<HTMLSelectElement>('look-video');
   const upload = element<HTMLInputElement>('video-file');
+  const accent = element<HTMLInputElement>('look-accent');
   const status = element('studio-status');
   const save = element<HTMLButtonElement>('save-look');
   const reset = element<HTMLButtonElement>('reset-look');
@@ -50,7 +51,8 @@ export function createStudio(
     button.textContent = preset.name;
     button.onclick = () => {
       activeBackground = id as Generated;
-      update({ background: activeBackground, color: preset.color, seed: preset.seed });
+      const accentColor = (preset as { accentColor?: string }).accentColor;
+      update({ background: activeBackground, color: preset.color, seed: preset.seed, ...(accentColor ? { accentColor } : {}) });
     };
     styles.append(button);
   }
@@ -65,7 +67,8 @@ export function createStudio(
   source.onchange = () => {
     const useGenerator = source.value === 'generated';
     const preset = generated[activeBackground];
-    update(useGenerator ? { background: activeBackground, color: preset.color, seed: preset.seed } : { background: source.value as Look['background'] });
+    const accentColor = (preset as { accentColor?: string }).accentColor;
+    update(useGenerator ? { background: activeBackground, color: preset.color, seed: preset.seed, ...(accentColor ? { accentColor } : {}) } : { background: source.value as Look['background'] });
   };
   element('variation').onclick = () => {
     if (!item) return;
@@ -176,6 +179,7 @@ export function createStudio(
         currentInputs = signature;
         source.value = procedure ? 'generated' : look.background;
         element('generated-fields').hidden = !procedure;
+        element('generated-advanced').hidden = !procedure;
         element('video-fields').hidden = look.background !== 'video';
         element('speed-field').hidden = !procedure && look.background !== 'video';
         element('shade-field').hidden = look.background === 'preto';
@@ -185,11 +189,12 @@ export function createStudio(
         for (const button of entries.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.effect === look.effect));
         for (const input of inputs) {
           const key = input.dataset.look as keyof Look;
-          if (key === 'video') continue;
-          const value = look[key] ?? defaults[key as keyof typeof defaults];
+          if (key === 'video' || key === 'accentColor') continue;
+          const value = look[key] ?? defaults[key as keyof typeof defaults] ?? (key === 'vignette' ? 62 : key === 'grain' ? 25 : undefined);
           input.value = String(value);
           if (input.type === 'range') panel.querySelector<HTMLOutputElement>(`output[for="${input.id}"]`)!.value = value + ranges[key as keyof typeof ranges];
         }
+        accent.value = look.accentColor ?? look.color;
       }
       if (look.background === 'video') {
         if (!mediaLoaded && online) void loadVideos();
@@ -202,6 +207,11 @@ export function createStudio(
         }
       }
       return draft ? { ...item, look } : item;
+    },
+    useVideo(url: string): boolean {
+      if (!item) return false;
+      update({ background: 'video', video: url });
+      return true;
     },
     take(cursor: Cursor | null) { if (cursor) prepare('cue', cursor); },
     saved(id: string, look: Look) {

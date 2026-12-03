@@ -20,6 +20,17 @@ export function composition(root: HTMLElement, placeholder = '') {
   let scale = 1;
   let video: HTMLVideoElement | undefined;
   let generator: ReturnType<typeof generatedBackground> | undefined;
+  let outgoing: HTMLElement | null = null;
+  let outgoingTimer = 0;
+  let previousSlide = '';
+  let previousChangeAt = 0;
+
+  function clearOutgoing() {
+    if (outgoingTimer) clearTimeout(outgoingTimer);
+    outgoingTimer = 0;
+    outgoing?.remove();
+    outgoing = null;
+  }
 
   function fit() {
     if (!text.clientHeight) return;
@@ -34,8 +45,9 @@ export function composition(root: HTMLElement, placeholder = '') {
 
   const observer = new ResizeObserver(fit);
   observer.observe(root);
+  observer.observe(text);
 
-  return (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0) => {
+  const render = (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0, animate = true) => {
     const look = item?.look;
     const slide = cursor && item?.slides[cursor.index];
     const procedural = look && Object.hasOwn(generated, look.background);
@@ -75,9 +87,20 @@ export function composition(root: HTMLElement, placeholder = '') {
     root.toggleAttribute('data-black', display === 'black' && (!!item || !placeholder));
     status.hidden = !!item || !placeholder;
     const visible = !!slide && display === 'text';
+    const slideId = visible ? JSON.stringify([cursor, slide.text, item.id]) : '';
+    const slideChanged = !!slideId && !!previousSlide && slideId !== previousSlide;
+    const transitionDuration = look?.duration ?? 740;
+    const now = performance.now();
+    const crossfade = look?.effect === 'crossfade';
+    const motionAllowed = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const mayCrossfade = crossfade && motionAllowed && slideChanged && visible &&
+      now - previousChangeAt >= transitionDuration * 0.65;
+    if (!visible) clearOutgoing();
     text.hidden = !visible;
     const identity = visible ? JSON.stringify([cursor, slide.text, item.kind, item.reference, look!.effect, look!.duration, look!.stagger, take]) : '';
     if (identity !== textKey) {
+      const outgoingText = mayCrossfade && !text.hidden ? text.cloneNode(true) as HTMLElement : null;
+      clearOutgoing();
       textKey = identity;
       text.className = '';
       words.replaceChildren();
@@ -95,8 +118,30 @@ export function composition(root: HTMLElement, placeholder = '') {
         if (item.kind === 'passagem') text.classList.add('passage');
         fit();
         text.classList.add(look!.effect);
+        if (crossfade && motionAllowed && (!slideChanged || mayCrossfade)) {
+          text.classList.add('crossfade-in');
+          text.style.setProperty('--crossfade-duration', `${transitionDuration}ms`);
+        }
+      }
+      if (outgoingText) {
+        outgoing = outgoingText;
+        outgoing.classList.remove('crossfade-in');
+        outgoing.classList.add('outgoing-text');
+        outgoing.style.setProperty('--crossfade-duration', `${transitionDuration}ms`);
+        root.append(outgoing);
+        outgoingTimer = window.setTimeout(clearOutgoing, transitionDuration + 80);
       }
     }
+    if (slideChanged || (!previousSlide && slideId)) previousChangeAt = now;
+    if (!visible) previousSlide = '';
+    else previousSlide = slideId;
     if (visible) fit();
   };
+  const resetTransition = () => {
+    clearOutgoing();
+    text.classList.remove('crossfade-in');
+    previousSlide = '';
+    previousChangeAt = performance.now();
+  };
+  return Object.assign(render, { resetTransition });
 }

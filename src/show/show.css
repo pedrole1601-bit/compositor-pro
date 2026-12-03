@@ -131,8 +131,12 @@ dialog::backdrop { background: #05050ac7; }
 .backdrop iframe { pointer-events: none; }
 .field { background: #090d21; overflow: hidden; }
 .field canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+.field-finish { display: none; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse at center, transparent 34%, rgba(0,0,0,var(--vignette-opacity,.62)) 100%); }
+.field[data-finish] .field-finish { display: block; }
+.field-finish::after { content: ''; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.45' d='M0 0h180v180H0z'/%3E%3C/svg%3E") 0 0 / 180px 180px; opacity: var(--grain-opacity,.25); }
 .field[data-gpu] canvas { display: block; }
 .field[data-gpu]::before, .field[data-gpu]::after { content: none; }
+.field[data-gpu] .field-finish { display: none; }
 .field[data-paused]::before, .field[data-paused]::after { animation-play-state: paused; }
 .field::before, .field::after { content: ''; position: absolute; inset: -35%; animation: drift var(--period, 22s) ease-in-out infinite alternate; }
 .field::before { background: radial-gradient(ellipse at 62% 65%, var(--tint) 0%, transparent 37%), radial-gradient(ellipse at 25% 24%, #147b80, transparent 42%); opacity: .72; }
@@ -146,6 +150,12 @@ dialog::backdrop { background: #05050ac7; }
 .field.horizonte::before { background: radial-gradient(circle at 65% 45%, var(--tint), transparent 32%), linear-gradient(0deg, #181518 46%, transparent 47%); }
 .field.prisma::before { background: repeating-linear-gradient(140deg, transparent 0 10%, var(--tint) 16%, transparent 23%); }
 .field.agua::before { background: repeating-radial-gradient(ellipse at 42% 68%, var(--tint), transparent 13%, #102848 17%, transparent 23%); }
+.field.nebulosa { background: radial-gradient(ellipse at 22% 72%, #152c48, transparent 54%), #080d19; }
+.field.nebulosa::before { background: radial-gradient(ellipse at 60% 42%, var(--accent-tint, #d3a0df), transparent 25%), radial-gradient(ellipse at 34% 68%, var(--tint), transparent 48%), radial-gradient(ellipse at 76% 76%, #3e376e, transparent 43%); opacity: .75; }
+.field.nebulosa::after { background: radial-gradient(ellipse at 50% 55%, var(--tint), transparent 34%), radial-gradient(ellipse at 74% 28%, #b3c6e9, transparent 28%); mix-blend-mode: screen; opacity: .44; }
+.field.feixes { background: radial-gradient(ellipse at 50% 100%, #35425e, transparent 57%), #090d17; }
+.field.feixes::before { inset: -40% -55%; transform-origin: 50% 100%; background: repeating-conic-gradient(from 350deg at 50% 100%, transparent 0deg 8deg, color-mix(in srgb, var(--tint) 40%, transparent) 9deg 10deg, transparent 11deg 19deg); opacity: .75; }
+.field.feixes::after { inset: -10% -50%; background: linear-gradient(180deg, transparent 25%, color-mix(in srgb, var(--accent-tint, var(--tint)) 32%, transparent), transparent 76%); mix-blend-mode: screen; opacity: .42; }
 @keyframes drift { from { transform: translate3d(-8%, -5%, 0) rotate(-19deg) scale(1.02); } to { transform: translate3d(9%, 6%, 0) rotate(13deg) scale(1.2); } }
 .projected-text { position: absolute; z-index: 2; inset: 9% 8%; display: grid; align-content: center; justify-items: center; gap: .59em; text-align: center; font: 650 7cqh / 1.2 var(--ui-font); letter-spacing: -.026em; text-shadow: 0 .08em .42em #000c; overflow: hidden; }
 .projected-text.passage { font-family: Georgia, serif; font-weight: 400; letter-spacing: -.025em; line-height: 1.18; }
@@ -159,6 +169,10 @@ dialog::backdrop { background: #05050ac7; }
 .projected-text.subir .line { animation: rise-in var(--reveal) cubic-bezier(.16,1,.3,1) var(--delay) both; }
 .projected-text.cortina { animation: curtain-in var(--reveal) cubic-bezier(.16,1,.3,1) both; }
 .projected-text.expandir { animation: expand-in var(--reveal) cubic-bezier(.16,1,.3,1) both; }
+.projected-text.crossfade-in { animation: crossfade-in var(--crossfade-duration, 740ms) ease both; }
+.projected-text.outgoing-text { z-index: 3; pointer-events: none; animation: crossfade-out var(--crossfade-duration, 620ms) ease both; }
+@keyframes crossfade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes crossfade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes dissolve { from { opacity: 0; } to { opacity: 1; } }
 @keyframes reveal { from { opacity: 0; transform: translateY(.42em); clip-path: inset(100% 0 0 0); } to { opacity: 1; transform: translateY(0); clip-path: inset(0); } }
 @keyframes focus-in { from { opacity: 0; filter: blur(.2em); transform: scale(1.037); } to { opacity: 1; filter: blur(0); transform: scale(1); } }

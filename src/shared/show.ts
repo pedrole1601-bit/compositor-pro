@@ -1,6 +1,6 @@
 export const effects = {
   corte: 'Corte', dissolve: 'Dissolver', revelar: 'Revelar linhas', foco: 'Entrar em foco',
-  subir: 'Subir', cortina: 'Cortina', expandir: 'Expandir',
+  subir: 'Subir', cortina: 'Cortina', expandir: 'Expandir', crossfade: 'Crossfade',
 };
 export const generated = {
   aurora: { name: 'Aurora', color: '#657dff', seed: 12 },
@@ -11,6 +11,8 @@ export const generated = {
   prisma: { name: 'Prisma', color: '#ad70ed', seed: 62 },
   agua: { name: 'Água', color: '#50b8be', seed: 76 },
   brasas: { name: 'Brasas', color: '#f0764f', seed: 88 },
+  nebulosa: { name: 'Nebulosa', color: '#72b8d2', accentColor: '#d8a0dc', seed: 103 },
+  feixes: { name: 'Feixes de luz', color: '#f0c77a', accentColor: '#d5e6ff', seed: 117 },
 };
 export const sources = { video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto' };
 export type Generated = keyof typeof generated;
@@ -34,6 +36,9 @@ export interface Look {
   intensity?: number;
   seed?: number;
   stagger?: number;
+  accentColor?: string;
+  vignette?: number;
+  grain?: number;
 }
 
 export interface ShowItem {
@@ -79,6 +84,7 @@ export interface ShowState {
   take: number;
   resume?: Cursor | null;
   recoveredLibrary?: boolean;
+  overlay?: import('./onair.js').OnAirOverlay | null;
 }
 
 export const defaultLook: Look = {

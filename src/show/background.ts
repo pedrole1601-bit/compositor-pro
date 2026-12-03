@@ -6,8 +6,8 @@ const styles = Object.keys(generated);
 const fragment = `
 precision highp float;
 uniform vec2 resolution;
-uniform vec3 tint;
-uniform float time, style, intensity, seed;
+uniform vec3 tint, accentTint;
+uniform float time, style, intensity, seed, vignetteAmount, grainAmount;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -82,22 +82,40 @@ void main() {
     veil = 0.5 * detail + 0.4 * pow(0.5 + 0.25 * water, 3.0);
     highlight = 0.42 * pow(0.5 + 0.25 * water, 9.0) * light(p.x - p.y, 0.72);
     accent = vec3(0.10, 0.30, 0.51);
-  } else {
+  } else if (style < 8.5) {
     vec2 rise = q - vec2(t * 0.052, t * 0.27);
     veil = (0.28 + 0.49 * clouds(rise * 2.6)) * light(p.y + 0.49, 0.28);
     highlight = 0.94 * particles(rise, 14.0, 0.055, t) * light(p.y + 0.24, 0.64);
     accent = vec3(0.48, 0.075, 0.04);
+  } else if (style < 9.5) {
+    vec2 nebula = q * vec2(2.1, 2.8) + vec2(t * 0.07, -t * 0.035);
+    float cloud = clouds(nebula + 1.25 * detail);
+    float filament = pow(max(0.0, 1.0 - abs(cloud - 0.53) * 4.4), 3.0);
+    veil = 0.18 + 0.64 * smoothstep(0.28, 0.76, cloud);
+    highlight = filament * 0.52 + 0.22 * particles(q + vec2(-t * 0.015, t * 0.01), 21.0, 0.038, t);
+    accent = mix(tint, accentTint, smoothstep(0.31, 0.79, cloud));
+  } else {
+    float axis = p.x * 0.48 + p.y * 0.88;
+    float fan = p.x * 1.15 - p.y * 0.16;
+    float shafts = pow(max(0.0, cos(fan * 7.2 + 0.42 * sin(t * 0.38 + seed))), 24.0);
+    float haze = clouds(q * vec2(1.4, 2.1) + vec2(-t * 0.025, t * 0.045));
+    float aperture = smoothstep(-0.58, 0.42, p.y + 0.22 * sin(p.x * 2.0));
+    veil = aperture * (0.11 + 0.46 * shafts + 0.24 * haze) * light(axis + 0.08, 0.75);
+    highlight = aperture * shafts * light(axis + 0.08, 0.42) * 0.72;
+    accent = mix(tint, accentTint, 0.32 + 0.35 * shafts);
   }
-  float vignette = 1.0 - 0.62 * smoothstep(0.31, 0.71, length((uv - 0.5) * vec2(1.04, 0.86)));
+  float vignette = 1.0 - (vignetteAmount * 0.01) * smoothstep(0.31, 0.71, length((uv - 0.5) * vec2(1.04, 0.86)));
   vec3 color = vec3(0.035, 0.039, 0.061) + accent * (0.08 + detail * 0.19) + tint * veil * 0.85;
   color = color * intensity * vignette + vec3(1.0, 0.88, 0.74) * highlight * intensity * 0.64;
-  color += (hash(gl_FragCoord.xy) - 0.5) * 0.025;
+  color += (hash(gl_FragCoord.xy) - 0.5) * (grainAmount * 0.001);
   gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
 }`;
 
 export function generatedBackground() {
   const field = document.createElement('div');
   const canvas = document.createElement('canvas');
+  const finish = document.createElement('div');
+  finish.className = 'field-finish';
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const frameInterval = document.body.classList.contains('projection') ? 15 : 32;
   let request = 0;
@@ -106,6 +124,7 @@ export function generatedBackground() {
   let active = false;
   let look: Look;
   let rgb = [0.5, 0.5, 1];
+  let accentRgb = [0.5, 0.5, 1];
   let uniforms: Record<string, WebGLUniformLocation | null> = {};
   let gl: WebGLRenderingContext | null = null;
 
@@ -125,10 +144,13 @@ export function generatedBackground() {
       gl.viewport(0, 0, width, height);
       gl.uniform2f(uniforms.resolution, width, height);
       gl.uniform3fv(uniforms.tint, rgb);
+      gl.uniform3fv(uniforms.accentTint, accentRgb);
       gl.uniform1f(uniforms.time, elapsed);
       gl.uniform1f(uniforms.style, styles.indexOf(look.background));
       gl.uniform1f(uniforms.intensity, (look.intensity ?? 68) / 70);
       gl.uniform1f(uniforms.seed, look.seed ?? generated[look.background as Generated].seed);
+      gl.uniform1f(uniforms.vignetteAmount, look.vignette ?? 62);
+      gl.uniform1f(uniforms.grainAmount, look.grain ?? 25);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     if (!motion.matches) schedule();
@@ -163,9 +185,9 @@ export function generatedBackground() {
     const point = gpu.getAttribLocation(program, 'point');
     gpu.enableVertexAttribArray(point);
     gpu.vertexAttribPointer(point, 2, gpu.FLOAT, false, 0, 0);
-    uniforms = Object.fromEntries(['resolution', 'tint', 'time', 'style', 'intensity', 'seed'].map(name => [name, gpu.getUniformLocation(program, name)]));
+    uniforms = Object.fromEntries(['resolution', 'tint', 'accentTint', 'time', 'style', 'intensity', 'seed', 'vignetteAmount', 'grainAmount'].map(name => [name, gpu.getUniformLocation(program, name)]));
     canvas.addEventListener('webglcontextlost', () => { gl = null; field.removeAttribute('data-gpu'); });
-    field.append(canvas);
+    field.append(canvas, finish);
     field.setAttribute('data-gpu', '');
     new ResizeObserver(wake).observe(field);
     motion.addEventListener('change', wake);
@@ -179,8 +201,13 @@ export function generatedBackground() {
     field,
     update(next: Look, visible: boolean) {
       if (!look || next.color !== look.color) rgb = [1, 3, 5].map(index => parseInt(next.color.slice(index, index + 2), 16) / 255);
-      const change = !look || next.background !== look.background || next.seed !== look.seed || next.color !== look.color || next.intensity !== look.intensity;
+      if (!look || next.accentColor !== look.accentColor) accentRgb = [1, 3, 5].map(index => parseInt((next.accentColor ?? next.color).slice(index, index + 2), 16) / 255);
+      const change = !look || next.background !== look.background || next.seed !== look.seed || next.color !== look.color || next.accentColor !== look.accentColor || next.intensity !== look.intensity || next.vignette !== look.vignette || next.grain !== look.grain;
       look = next;
+      field.style.setProperty('--accent-tint', next.accentColor ?? next.color);
+      field.style.setProperty('--vignette-opacity', String((next.vignette ?? 62) / 100));
+      field.style.setProperty('--grain-opacity', String((next.grain ?? 25) / 100));
+      field.toggleAttribute('data-finish', next.vignette !== undefined || next.grain !== undefined);
       field.className = `field ${look.background}`;
       active = visible;
       field.toggleAttribute('data-paused', !visible);

@@ -9,6 +9,9 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { adjacent, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
 import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, Transport } from '../shared/show.js';
 import { setupRundownRoutes } from './rundown-http.js';
+import { buildOverlay, setupQRTool } from './onair.js';
+import type { OnAirOverlay } from '../shared/onair.js';
+import { setupMediaConverter } from './media-converter.js';
 
 export function isLocal(req: IncomingMessage): boolean {
   const ip = req.socket.remoteAddress;
@@ -56,6 +59,9 @@ function validateLook(look: Look): void {
       (look.intensity !== undefined && !inRange(look.intensity, 10, 100)) ||
       (look.seed !== undefined && (!Number.isInteger(look.seed) || !inRange(look.seed, 0, 999))) ||
       (look.stagger !== undefined && !inRange(look.stagger, 0, 180)) ||
+      (look.accentColor !== undefined && (typeof look.accentColor !== 'string' || !/^#[\da-f]{6}$/i.test(look.accentColor))) ||
+      (look.vignette !== undefined && !inRange(look.vignette, 0, 100)) ||
+      (look.grain !== undefined && !inRange(look.grain, 0, 100)) ||
       typeof look.video !== 'string' || (look.video !== '' && !/^\/uploads\/[\w.-]{1,220}\.(mp4|webm)$/i.test(look.video)) ||
       (look.background === 'video' && !look.video)) {
     throw new Error('Confira os ajustes do visual. Para usar Vídeo, escolha um arquivo MP4 ou WebM.');
@@ -123,6 +129,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   let display: Display = 'black';
   let transport: Transport | null = null;
   let keys: { remote: string; stage: string } | null = null;
+  let overlay: OnAirOverlay | null = null;
+  let overlayEpoch = 0;
+  let overlayTimer: ReturnType<typeof setTimeout> | undefined;
   let resume: ({ cursor: Cursor; text: string }) | null = null;
   try { resume = JSON.parse(readFileSync(cueFile, 'utf8')); } catch { }
   if (!resume || !Number.isInteger(resume.cursor?.index) || typeof resume.text !== 'string') resume = null;
@@ -197,11 +206,23 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       screens: { ...screens, stages: role === 'operator' ? screens.stages : role === 'stage' ? screens.stages.filter(stage => stage.id === profile) : [] },
       next: following && followingItem ? { title: followingItem.title, slide: followingItem.slides[following.index] } : null,
       ...(role === 'operator' ? { recoveredLibrary, resume: !live && resume && itemAt(resume.cursor)?.slides[resume.cursor.index]?.text === resume.text ? resume.cursor : null } : {}),
+      ...(role === 'operator' || role === 'projection' ? { overlay } : {}),
     };
   }
 
   function publish(): void {
     for (const [client, { role, profile }] of sockets) send(client, { state: snapshot(role, profile) });
+  }
+
+  function clearOverlay(): void {
+    overlayEpoch += 1;
+    overlay = null;
+    clearTimeout(overlayTimer);
+  }
+
+  function setDisplay(mode: Display): void {
+    display = mode;
+    if (mode === 'black') clearOverlay();
   }
 
   function rememberCue(): void {
@@ -249,6 +270,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   server.once('close', () => {
     clearInterval(timer);
     clearInterval(heartbeat);
+    clearOverlay();
     for (const client of ws.clients) client.terminate();
     ws.close();
   });
@@ -275,7 +297,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
           return;
         }
         if (role === 'projection') {
-          if (msg.action === 'display' && msg.mode === 'black') { display = 'black'; publish(); }
+          if (msg.action === 'display' && msg.mode === 'black') { setDisplay('black'); publish(); }
           if (msg.action === 'toggle-text' && toggleText()) publish();
           return;
         }
@@ -293,7 +315,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
           }
           case 'display':
             if (msg.mode !== 'text' && msg.mode !== 'background' && msg.mode !== 'black') return;
-            display = msg.mode;
+            setDisplay(msg.mode);
             break;
           case 'toggle-text':
             if (!toggleText()) return;
@@ -301,6 +323,25 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
           default:
             if (role !== 'operator') return;
             switch (msg.action) {
+              case 'overlay-show': {
+                const request = ++overlayEpoch;
+                const candidate = await buildOverlay(msg.overlay);
+                if (!sockets.has(client)) return;
+                if (request !== overlayEpoch) throw new Error('A publicação foi cancelada por outro comando de telão.');
+                overlay = candidate;
+                clearTimeout(overlayTimer);
+                if (display === 'black') setDisplay('background');
+                if (candidate.expiresAt !== null) {
+                  overlayTimer = setTimeout(() => {
+                    if (overlay?.id === candidate.id) { clearOverlay(); publish(); }
+                  }, Math.max(0, candidate.expiresAt - Date.now()));
+                  overlayTimer.unref();
+                }
+                break;
+              }
+              case 'overlay-clear':
+                clearOverlay();
+                break;
               case 'cue': {
                 let item = itemAt(msg.cursor);
                 const index = msg.cursor?.index;
@@ -324,7 +365,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
               }
               case 'save': {
                 saveLibrary(msg.library, msg.revision);
-                if (live && !itemAt(live)) { live = liveItem = transport = null; display = 'black'; }
+                if (live && !itemAt(live)) { live = liveItem = transport = null; setDisplay('black'); }
                 send(client, { saved: true });
                 break;
               }
@@ -386,6 +427,8 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       publish();
     },
   });
+  setupQRTool(app, isLocal);
+  setupMediaConverter(app, dataPath, isLocal);
 
   return {
     isMediaUsed(name: string): boolean {
