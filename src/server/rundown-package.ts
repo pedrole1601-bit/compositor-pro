@@ -17,6 +17,7 @@ const VIDEO_REF = /^\/uploads\/([\w.-]{1,220}\.(?:mp4|webm))$/i;
 const VIDEO_NAME = /^[\w.-]{1,220}\.(?:mp4|webm)$/i;
 const ASSET_REF = /^\/uploads\/([\w.-]{1,220}\.(?:mp4|webm|jpg|jpeg|png|webp|gif))$/i;
 const ASSET_NAME = /^[\w.-]{1,220}\.(?:mp4|webm|jpg|jpeg|png|webp|gif)$/i;
+const PAGE_IMAGE_REF = /^\/uploads\/([\w.-]{1,220}\.jpg)$/i;
 const MANIFEST = 'manifest.json';
 const MAX_MANIFEST = 1024 ** 2;
 
@@ -65,6 +66,12 @@ function validAsset(file: string): boolean {
     } finally { fs.closeSync(fd); }
   } catch { return false; }
 }
+export function getPageImageName(reference: unknown): string | undefined {
+  return typeof reference === 'string' ? PAGE_IMAGE_REF.exec(reference)?.[1] : undefined;
+}
+export function isValidPageImage(file: string): boolean {
+  return path.extname(file).toLowerCase() === '.jpg' && validAsset(file);
+}
 function localMedia(frame: Frame): boolean {
   return (frame.tipo === 'imagem' || frame.tipo === 'video') && frame.fonte.startsWith('/uploads/');
 }
@@ -100,19 +107,29 @@ export function inspectMedia(library: ShowItem[], uploadsDir: string, catalog?: 
       else usedSceneIds.add(id);
     }
     const source = item.look?.background === 'video' ? item.look.video : '';
-    if (!source) continue;
-    const match = VIDEO_REF.exec(source);
-    if (!match) {
-      result.missing.push({ itemId: item.id, title: item.title, file: source, reason: 'invalid' });
-      continue;
+    if (source) {
+      const match = VIDEO_REF.exec(source);
+      if (!match) result.missing.push({ itemId: item.id, title: item.title, file: source, reason: 'invalid' });
+      else {
+        const name = match[1];
+        const file = regularFile(uploadsDir, name);
+        if (!file || !validAsset(file.file) || !safeZipEntry(name)) {
+          result.missing.push({ itemId: item.id, title: item.title, file: name, reason: file ? 'invalid' : 'missing' });
+        } else if (!seen.has(name.toLowerCase())) { result.bytes += file.size; seen.add(name.toLowerCase()); }
+      }
     }
-    const name = match[1];
-    const file = regularFile(uploadsDir, name);
-    if (!file || !validAsset(file.file) || !safeZipEntry(name)) {
-      result.missing.push({ itemId: item.id, title: item.title, file: name, reason: file ? 'invalid' : 'missing' });
-      continue;
+    for (const slide of item.slides ?? []) {
+      if (slide.image === undefined && item.look?.background !== 'paginas') continue;
+      const name = getPageImageName(slide.image);
+      if (item.kind !== 'cena' || item.look?.background !== 'paginas' || !name || !safeZipEntry(name)) {
+        result.missing.push({ itemId: item.id, title: item.title, file: typeof slide.image === 'string' ? slide.image : 'imagem da página', reason: 'invalid' });
+        continue;
+      }
+      const file = regularFile(uploadsDir, name);
+      if (!file || !isValidPageImage(file.file)) {
+        result.missing.push({ itemId: item.id, title: item.title, file: name, reason: file ? 'invalid' : 'missing' });
+      } else if (!seen.has(name.toLowerCase())) { result.bytes += file.size; seen.add(name.toLowerCase()); }
     }
-    if (!seen.has(name.toLowerCase())) { result.bytes += file.size; seen.add(name.toLowerCase()); }
   }
   for (const id of usedSceneIds) {
     const scene = scenes.find(entry => entry.id === id)!;
@@ -156,7 +173,7 @@ function hashAndCount() {
 
 export async function exportRundown(library: ShowItem[], uploadsDir: string, catalog?: { list: () => Scene[]; resolution: () => Resolution }): Promise<NodeJS.ReadableStream> {
   const byName = new Map<string, { name: string; file: string; size: number; sha256: string }>();
-  const exported = library.map(item => ({ ...item, look: { ...item.look } }));
+  const exported = library.map(item => ({ ...item, look: { ...item.look }, slides: item.slides.map(slide => ({ ...slide })) }));
   const sceneMap = new Map<string, Scene>();
   for (const item of exported) if (item.look.background === 'cena' && item.look.sceneId && !sceneMap.has(item.look.sceneId)) {
     const scene = catalog?.list().find(candidate => candidate.id === item.look.sceneId);
@@ -176,6 +193,20 @@ export async function exportRundown(library: ShowItem[], uploadsDir: string, cat
       byName.set(key, entry);
     }
     item.look.video = `/uploads/${entry.name}`;
+  }
+  for (const item of exported) for (const slide of item.slides) {
+    if (slide.image === undefined) continue;
+    const name = getPageImageName(slide.image);
+    if (item.kind !== 'cena' || item.look.background !== 'paginas' || !name || !safeZipEntry(name)) fail('Referência de imagem de página inválida.');
+    const key = name.toLowerCase();
+    let entry = byName.get(key);
+    if (!entry) {
+      const local = regularFile(uploadsDir, name);
+      if (!local || !isValidPageImage(local.file)) fail(`Imagem de página ausente ou inválida: ${name}`);
+      entry = { name, ...local, sha256: '' };
+      byName.set(key, entry);
+    }
+    slide.image = `/uploads/${entry.name}`;
   }
   for (const scene of sceneMap.values()) for (const frame of scene.frames) {
     if (!localMedia(frame)) {
@@ -320,6 +351,14 @@ export async function stageRundown(
   for (const item of library) {
     const match = item.look.background === 'video' && VIDEO_REF.exec(item.look.video);
     if (match) referenced.add(match[1].toLowerCase());
+    for (const slide of item.slides) {
+      if (slide.image === undefined && item.look.background !== 'paginas') continue;
+      const name = getPageImageName(slide.image);
+      if (candidate.version !== VERSION || item.kind !== 'cena' || item.look.background !== 'paginas' || !name || !safeZipEntry(name)) {
+        zip.close(); fail('Referência de imagem de página inválida.');
+      }
+      referenced.add(name.toLowerCase());
+    }
   }
   for (const scene of scenes) for (const frame of scene.frames) {
     if (localMedia(frame)) {

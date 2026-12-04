@@ -1,6 +1,6 @@
 export const effects = {
   corte: 'Corte', dissolve: 'Dissolver', revelar: 'Revelar linhas', foco: 'Entrar em foco',
-  subir: 'Subir', cortina: 'Cortina', expandir: 'Expandir', crossfade: 'Crossfade',
+  subir: 'Subir', cortina: 'Cortina', expandir: 'Expandir', crossfade: 'Crossfade', rastroluz: 'Rastro de luz',
 };
 export const generated = {
   aurora: { name: 'Aurora', color: '#657dff', seed: 12 },
@@ -13,8 +13,10 @@ export const generated = {
   brasas: { name: 'Brasas', color: '#f0764f', seed: 88 },
   nebulosa: { name: 'Nebulosa', color: '#72b8d2', accentColor: '#d8a0dc', seed: 103 },
   feixes: { name: 'Feixes de luz', color: '#f0c77a', accentColor: '#d5e6ff', seed: 117 },
+  bokeh: { name: 'Bokeh dourado', color: '#da9b61', accentColor: '#7160ae', seed: 198 },
+  pelicula: { name: 'Luz anamórfica', color: '#4d88b4', accentColor: '#db946f', seed: 314 },
 };
-export const sources = { video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto' };
+export const sources = { video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto', paginas: 'Páginas importadas' };
 export type Generated = keyof typeof generated;
 export const kinds = { letra: 'Letra', passagem: 'Passagem', aviso: 'Aviso', cena: 'Cena' };
 
@@ -22,6 +24,7 @@ export interface Slide {
   label: string;
   text: string;
   beat: number | null;
+  image?: string;
 }
 
 export interface Look {
@@ -54,6 +57,7 @@ export interface ShowItem {
 
 export interface Cursor { id: string; index: number }
 export interface Transport { source: 'clock' | 'midi'; startedAt: number; beat: number }
+export interface StageMessage { text: string; target: string | null }
 export interface ProjectionSettings { monitor: string; fullscreen: boolean; fit: 'letterbox' | 'fill' }
 export interface StageScreen {
   id: string;
@@ -88,6 +92,7 @@ export interface ShowState {
   overlay?: import('./onair.js').OnAirOverlay | null;
   sceneSource?: string | null;
   videoStartedAt?: number | null;
+  stageMessage?: StageMessage | null;
 }
 
 export const defaultLook: Look = {

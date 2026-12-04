@@ -32,6 +32,8 @@
 .style-card[data-preset='brasas'] { --art: radial-gradient(circle, #ffb777 0, transparent 3px) 6px 1px / 23px 13px, radial-gradient(circle, #cb5a44 0, transparent 2px) 3px 9px / 23px 19px, radial-gradient(ellipse at 40% 104%, var(--swatch), transparent 66%), #291820; }
 .style-card[data-preset='nebulosa'] { --art: radial-gradient(ellipse at 63% 34%, #83a9dd, transparent 25%), radial-gradient(ellipse at 38% 65%, var(--swatch), transparent 52%), radial-gradient(ellipse at 74% 76%, #45386f, transparent 46%), #101522; }
 .style-card[data-preset='feixes'] { --art: repeating-conic-gradient(from 18deg at 52% 112%, #111722 0deg 8deg, #455677 9deg 10deg, var(--swatch) 11deg 13deg, #191b26 15deg 23deg); }
+.style-card[data-preset='bokeh'] { --art: radial-gradient(circle at 22% 65%, var(--swatch), transparent 17%), radial-gradient(circle at 79% 41%, #c18b63, transparent 13%), radial-gradient(ellipse at 46% 100%, #624b83, transparent 64%), #141320; }
+.style-card[data-preset='pelicula'] { --art: radial-gradient(ellipse 60% 4% at 37% 47%, #bdd9ee, transparent 100%), radial-gradient(ellipse at 32% 47%, var(--swatch), transparent 47%), radial-gradient(ellipse at 87% 63%, #7e4e53, transparent 37%), #0d131c; }
 .effect-grid button { min-height: 39px; padding-inline: 6px; white-space: normal; font-size: 12px; }
 .palette-row { display: flex; align-items: center; gap: 8px; }
 .palette-row input[type='color'] { width: 42px; height: 31px; padding: 2px 4px; }

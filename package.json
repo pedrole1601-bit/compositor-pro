@@ -1,6 +1,6 @@
 {
   "name": "compositor-pro-v2",
-  "version": "3.0.0-beta.8",
+  "version": "3.0.0-beta.9",
   "description": "Operação ao vivo, projeção e composição visual para eventos",
   "productName": "Compositor Pro",
   "main": "desktop/main.mjs",
@@ -15,7 +15,7 @@
     "test": "tsx --test tests/show.test.ts tests/rundown.test.ts tests/onair.test.ts",
     "start": "node dist/server/server/index.js",
     "desktop": "npm run build && electron .",
-    "package:win": "npm run build && electron-packager . \"Compositor Pro\" --platform=win32 --arch=x64 --out=release --overwrite --prune=true --asar --icon=desktop/icon.ico \"--ignore=^/(?:src|docs|holyrics|release|uploads|upload-staging|tests|work|\\.git)($|/)\" \"--ignore=^/(?:roteiro|telas|retomada|compositor-(?:config|triggers|scenes)|importacao-pacote-pendente)\\.json\"",
+    "package:win": "npm run build && electron-packager . \"Compositor Pro\" --platform=win32 --arch=x64 --out=release --overwrite --prune=true --asar --icon=desktop/icon.ico \"--ignore=^/(?:src|docs|holyrics|release|uploads|upload-staging|tests|work|\\.git)($|/)\" \"--ignore=^/(?:roteiro|telas|retomada|compositor-(?:config|triggers|scenes)|biblioteca-blocos|importacao-pacote-pendente)\\.json\"",
     "lint": "eslint . --ext .ts",
     "format": "prettier --write \"src/**/*.{ts,html,css}\""
   },
@@ -41,6 +41,7 @@
     "concurrently": "^9.1.2",
     "electron": "^45.6.0",
     "eslint": "^9.21.0",
+    "pdfjs-dist": "6.5.438",
     "prettier": "^3.5.3",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",

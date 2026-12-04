@@ -3,6 +3,8 @@ import { connect, element } from './connection.js';
 import { composition } from './composition.js';
 import { mountOnAir } from './onair.js';
 import { defaultStage } from '../shared/show.js';
+import type { StageMessage } from '../shared/show.js';
+import './stage-message.css';
 
 const role = document.body.dataset.role!;
 
@@ -37,14 +39,24 @@ if (role === 'projection' || role === 'mirror') {
 } else {
   const controls = [...document.querySelectorAll<HTMLButtonElement>('button[data-step],button[data-mode]')];
   controls.forEach(button => { button.disabled = true; });
+  const stageMessageBanner = role === 'stage' ? element<HTMLElement>('stage-message') : null;
+  const stageMessageText = role === 'stage' ? element<HTMLElement>('stage-message-text') : null;
+  const showStageMessage = (message: StageMessage | null | undefined, profileId: string) => {
+    if (!stageMessageBanner || !stageMessageText) return;
+    const visible = Boolean(message && (message.target === null || message.target === profileId));
+    stageMessageText.textContent = visible ? message!.text : '';
+    stageMessageBanner.hidden = !visible;
+  };
   const send = connect(role, ({ state }) => {
     if (!state) return;
     element('now-title').textContent = state.item?.title ?? 'Aguardando apresentação';
-    element('now-text').textContent = state.live && state.item ? state.item.slides[state.live.index].text : '';
+    const current = state.live && state.item?.slides[state.live.index];
+    element('now-text').textContent = current ? (current.image ? current.label : current.text) : '';
     element('next-title').textContent = state.next?.title ?? 'Fim do roteiro';
-    element('next-text').textContent = state.next?.slide.text ?? '';
+    element('next-text').textContent = state.next ? (state.next.slide.image ? state.next.slide.label : state.next.slide.text) : '';
     if (role === 'stage') {
-      const profile = state.screens.stages[0] ?? defaultStage;
+      const requestedProfile = new URLSearchParams(location.search).get('retorno');
+      const profile = state.screens.stages.find(stage => stage.id === requestedProfile) ?? state.screens.stages[0] ?? defaultStage;
       document.title = `${profile.name} · Compositor Pro`;
       document.querySelector('.view-header strong')!.textContent = profile.name;
       document.body.dataset.layout = profile.layout;
@@ -52,6 +64,7 @@ if (role === 'projection' || role === 'mirror') {
       element('time').hidden = !profile.clock;
       element('tempo').hidden = !profile.tempo;
       element('tempo').textContent = state.item ? `${state.item.bpm} BPM · ${state.transport?.source === 'midi' ? 'MIDI' : state.transport ? 'Relógio' : 'Manual'}` : '';
+      showStageMessage(state.stageMessage, profile.id);
     }
     controls.forEach(button => {
       if (button.dataset.mode) button.setAttribute('aria-pressed', String(button.dataset.mode === state.display));
@@ -59,6 +72,10 @@ if (role === 'projection' || role === 'mirror') {
   }, (online, invalid) => {
     element('connection').textContent = online ? 'Conectado' : invalid ? 'Abra um novo link no painel' : 'Reconectando';
     controls.forEach(button => { button.disabled = !online; });
+    if (!online && stageMessageBanner && stageMessageText) {
+      stageMessageText.textContent = '';
+      stageMessageBanner.hidden = true;
+    }
   });
   for (const button of controls) {
     button.addEventListener('click', () => {

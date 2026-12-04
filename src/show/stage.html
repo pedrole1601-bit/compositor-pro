@@ -4,6 +4,10 @@
 <body class="audience stage" data-role="stage">
   <main class="stage-view">
     <header class="view-header"><strong>Retorno de palco</strong><span id="connection" role="status">Conectando</span><span id="tempo"></span><time id="time"></time></header>
+    <section id="stage-message" class="stage-message-banner" aria-live="polite" aria-atomic="true" hidden>
+      <span class="stage-message-label">Recado de palco</span>
+      <p id="stage-message-text"></p>
+    </section>
     <section><span class="view-label">Atual</span><h1 id="now-title">Aguardando apresentação</h1><p id="now-text" class="current-text"></p></section>
     <section class="up-next"><span class="view-label">A seguir</span><h2 id="next-title"></h2><p id="next-text"></p></section>
   </main>

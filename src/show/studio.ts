@@ -1,6 +1,7 @@
 import { effects, generated, sources } from '../shared/show.js';
 import type { Cursor, Generated, Look, ShowItem } from '../shared/show.js';
 import { element } from './connection.js';
+import { uploadVideo } from './media-upload.js';
 
 const ranges = { speed: '×', shade: '%', intensity: '%', size: '%', duration: ' ms', stagger: ' ms', vignette: '%', grain: '%' } as const;
 const defaults = { intensity: 68, stagger: 75 };
@@ -35,7 +36,7 @@ export function createStudio(
   let currentInputs = '';
 
   function update(key: Partial<Look>) {
-    if (!item) return;
+    if (!item || item.look.background === 'paginas') return;
     const draft = drafts.get(item.id) ?? { base: item.look, look: item.look };
     const look = { ...draft.look, ...key };
     if (look.background !== 'cena') delete look.sceneId;
@@ -65,7 +66,11 @@ export function createStudio(
     button.onclick = () => { update({ effect: id as Look['effect'] }); refresh(true); };
     entries.append(button);
   }
-  source.replaceChildren(new Option('Gerador em tempo real', 'generated'), ...Object.entries(sources).map(([id, label]) => new Option(label, id)));
+  source.replaceChildren(new Option('Gerador em tempo real', 'generated'), ...Object.entries(sources).map(([id, label]) => {
+    const option = new Option(label, id);
+    option.disabled = id === 'paginas';
+    return option;
+  }));
   source.onchange = () => {
     if (source.value === 'cena') {
       const current = item && (drafts.get(item.id)?.look ?? item.look);
@@ -121,17 +126,12 @@ export function createStudio(
     const owner = item?.id;
     if (!file || !owner) return;
     const hint = element('upload-status');
-    if (!/\.(mp4|webm)$/i.test(file.name)) { hint.textContent = 'Escolha um vídeo MP4 ou WebM.'; upload.value = ''; return; }
     upload.disabled = true;
     hint.textContent = 'Enviando vídeo…';
     try {
-      const body = new FormData();
-      body.append('file', file);
-      const response = await fetch('/api/upload', { method: 'POST', body, headers });
-      const result = await response.json();
-      if (!response.ok || !result.tipo?.startsWith('video/')) throw new Error(result.error ?? 'O arquivo não é um vídeo compatível.');
-      media = [...media, { url: result.url, name: file.name }];
-      if (item?.id === owner) update({ background: 'video', video: result.url });
+      const { url } = await uploadVideo(file);
+      media = [...media, { url, name: file.name }];
+      if (item?.id === owner) update({ background: 'video', video: url });
       else refresh();
       hint.textContent = 'Vídeo disponível na biblioteca.';
     } catch (error) {
@@ -175,10 +175,10 @@ export function createStudio(
       online = connected;
       const draft = item && drafts.get(item.id);
       const look = draft?.look ?? item?.look;
-      element<HTMLFieldSetElement>('studio-fields').disabled = !look;
+      element<HTMLFieldSetElement>('studio-fields').disabled = !look || look.background === 'paginas';
       save.disabled = !online || !!pending || !draft;
       reset.disabled = !draft || !!pending;
-      status.textContent = additionalStatus || (pending ? 'Salvando…' : draft ? 'Na prévia · Ctrl+Enter coloca no ar' : look ? '' : 'Escolha um item.');
+      status.textContent = additionalStatus || (pending ? 'Salvando…' : draft ? 'Na prévia · Ctrl+Enter coloca no ar' : look?.background === 'paginas' ? 'Visual definido pelas páginas do PDF.' : look ? '' : 'Escolha um item.');
       if (!look || !item) return null;
       const procedure = Object.hasOwn(generated, look.background);
       if (procedure) activeBackground = look.background as Generated;
@@ -192,7 +192,7 @@ export function createStudio(
         element('speed-field').hidden = !procedure && look.background !== 'video';
         element('shade-field').hidden = look.background === 'preto';
         element('duration-field').hidden = look.effect === 'corte';
-        element('stagger-field').hidden = look.effect !== 'revelar' && look.effect !== 'subir';
+        element('stagger-field').hidden = !['revelar', 'subir', 'rastroluz'].includes(look.effect);
         for (const button of styles.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.preset === look.background));
         for (const button of entries.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.effect === look.effect));
         for (const input of inputs) {
@@ -217,7 +217,7 @@ export function createStudio(
       return draft ? { ...item, look } : item;
     },
     useVideo(url: string): boolean {
-      if (!item) return false;
+      if (!item || item.look.background === 'paginas') return false;
       update({ background: 'video', video: url });
       return true;
     },

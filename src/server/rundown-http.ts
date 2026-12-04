@@ -7,7 +7,7 @@ import type { Express, Request } from 'express';
 import multer from 'multer';
 import type { ShowItem } from '../shared/show.js';
 import type { Scene, Resolution } from '../shared/types.js';
-import { exportRundown, inspectMedia, stageRundown } from './rundown-package.js';
+import { exportRundown, getPageImageName, inspectMedia, stageRundown } from './rundown-package.js';
 
 export function setupRundownRoutes(app: Express, dataPath: string, access: (req: Request) => boolean, hooks: {
   library: () => ShowItem[];
@@ -103,9 +103,19 @@ export function setupRundownRoutes(app: Express, dataPath: string, access: (req:
         }
         const restored = library.map(item => {
           const video = urls.get(item.look.video.toLowerCase());
-          if (video) return { ...item, look: { ...item.look, video } };
-          if (item.look.background === 'video') throw new Error('O pacote tem referências de vídeo incompletas.');
-          return item.look.video ? { ...item, look: { ...item.look, video: '' } } : item;
+          if (item.look.background === 'video' && !video) throw new Error('O pacote tem referências de vídeo incompletas.');
+          const slides = item.slides.map(slide => {
+            if (slide.image === undefined) return { ...slide };
+            const name = getPageImageName(slide.image);
+            const image = name ? urls.get(`/uploads/${name.toLowerCase()}`) : undefined;
+            if (!image) throw new Error('O pacote tem referências de páginas incompletas.');
+            return { ...slide, image };
+          });
+          return {
+            ...item,
+            look: { ...item.look, video: video ?? '' },
+            slides,
+          };
         });
         const restoredScenes = scenes.map(scene => ({ ...scene, frames: scene.frames.map(frame => {
           if ((frame.tipo !== 'imagem' && frame.tipo !== 'video') || !frame.fonte.startsWith('/uploads/')) return frame;

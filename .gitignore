@@ -15,6 +15,7 @@ telas.json.tmp
 compositor-config.json
 compositor-triggers.json
 compositor-scenes.json*
+biblioteca-blocos.json*
 importacao-pacote-pendente.json*
 *.importacao.tmp
 release/

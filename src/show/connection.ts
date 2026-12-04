@@ -1,7 +1,20 @@
 import type { Look, ShowState } from '../shared/show.js';
 
-export interface PairLink { address: string; remote: string; stage: string; qr: string }
-export interface Message { state?: ShowState; links?: PairLink[]; enabled?: boolean; saved?: boolean; screensSaved?: boolean; visualSaved?: { id: string; look: Look }; libraryAdded?: { id: string }; error?: string }
+export interface PairLink { address: string; remote: string; stages: Record<string, string>; qr: string }
+export interface Message {
+  state?: ShowState;
+  links?: PairLink[];
+  enabled?: boolean;
+  saved?: boolean;
+  screensSaved?: boolean;
+  visualSaved?: { id: string; look: Look };
+  libraryAdded?: { id: string; ids: string[]; count: number };
+  libraryUndone?: boolean;
+  libraryBlockSaved?: { id: string };
+  libraryBlockDeleted?: { id: string };
+  stageMessageSaved?: boolean;
+  error?: string;
+}
 
 export function connect(role: string, onMessage: (message: Message) => void, onStatus: (online: boolean, invalid?: boolean) => void) {
   const pageToken = location.hash.slice(1);

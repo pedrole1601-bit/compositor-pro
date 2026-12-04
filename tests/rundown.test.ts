@@ -106,6 +106,54 @@ test('importa um manifesto .cpro v1 sem catálogo', async () => {
   }
 });
 
+test('transporta deck de duas páginas e remapeia imagens no destino', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'compositor-pages-'));
+  const original = path.join(dir, 'original');
+  const target = path.join(dir, 'target');
+  const uploads = path.join(original, 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const first = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0, 0, 0, 0]);
+  const second = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 2, 0, 0, 0, 0]);
+  await writeFile(path.join(uploads, 'page-1.jpg'), first);
+  await writeFile(path.join(uploads, 'page-2.jpg'), second);
+  const deck = {
+    ...structuredClone(demo[0]), id: 'deck-duas-paginas', title: 'Apresentação importada', kind: 'cena' as const,
+    look: { ...demo[0].look, background: 'paginas' as const },
+    slides: [
+      { label: 'Página 1', text: '', beat: null, image: '/uploads/page-1.jpg' },
+      { label: 'Página 2', text: '', beat: null, image: '/uploads/page-2.jpg' },
+    ],
+  };
+  await writeFile(path.join(original, 'roteiro.json'), JSON.stringify([deck]));
+  const source = await launch(original);
+  const copy = await launch(target);
+  try {
+    const verification = await fetch(`${source.base}/api/roteiro/verificacao`).then(res => res.json());
+    assert.deepEqual(verification.missing, []);
+    assert.equal(verification.assets, 2);
+    const archive = await fetch(`${source.base}/api/roteiro/pacote`);
+    assert.equal(archive.status, 200);
+    const buffer = await archive.arrayBuffer();
+    const operator = await copy.connect();
+    const body = new FormData();
+    body.append('file', new Blob([buffer]), 'apresentacao.cpro');
+    const importedResponse = await fetch(`${copy.base}/api/roteiro/pacote`, {
+      method: 'POST', headers: { 'x-roteiro-revisao': '0' }, body,
+    });
+    assert.equal(importedResponse.status, 200);
+    const imported = await operator.wait(state => state.revision === 1);
+    assert.equal(imported.library[0].slides.length, 2);
+    const remapped = imported.library[0].slides.map(slide => slide.image!);
+    assert.ok(remapped.every(reference => /^\/uploads\/pacote-[a-f0-9]{64}\.jpg$/i.test(reference)));
+    assert.notEqual(remapped[0], remapped[1]);
+    assert.deepEqual(await readFile(path.join(target, 'uploads', path.basename(remapped[0]))), first);
+    assert.deepEqual(await readFile(path.join(target, 'uploads', path.basename(remapped[1]))), second);
+  } finally {
+    await Promise.all([source.close(), copy.close()]);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('transporta roteiro com vídeo para um perfil limpo e preserva a outra saída durante falhas', { timeout: 20000 }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'compositor-package-'));
   const original = path.join(dir, 'original');

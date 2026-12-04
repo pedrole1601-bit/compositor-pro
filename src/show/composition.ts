@@ -54,13 +54,16 @@ export function composition(root: HTMLElement, placeholder = '') {
     const look = item?.look;
     const slide = cursor && item?.slides[cursor.index];
     const procedural = look && Object.hasOwn(generated, look.background);
+    const pageImageUrl = display !== 'black' && item?.kind === 'cena' && look?.background === 'paginas' &&
+      typeof slide?.image === 'string' && /^\/uploads\/[\w.-]{1,220}\.jpg$/i.test(slide.image) ? slide.image : '';
     let scene = '';
     if (look?.background === 'cena' && display !== 'black') {
       if (!look.sceneId) scene = '/';
       else if (sceneSource === undefined) scene = `/api/compositor/scene-preview/${encodeURIComponent(look.sceneId)}`;
       else scene = sceneSource ?? '';
     }
-    const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background === 'cena' ? scene : look?.background;
+    const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background === 'cena' ? scene :
+      look?.background === 'paginas' ? pageImageUrl : look?.background;
     videoStartedAt = options.videoStartedAt;
     if ((media ?? '') !== mediaKey) {
       mediaKey = media ?? '';
@@ -75,6 +78,13 @@ export function composition(root: HTMLElement, placeholder = '') {
         node.addEventListener('loadedmetadata', () => { if (video === node) alignVideo(node, videoStartedAt); }, { once: true });
         backdrop.append(video);
         void video.play().catch(() => {});
+      } else if (pageImageUrl) {
+        const pageImage = document.createElement('img');
+        pageImage.className = 'page-image';
+        pageImage.alt = '';
+        pageImage.decoding = 'async';
+        pageImage.src = pageImageUrl;
+        backdrop.append(pageImage);
       } else if (scene) {
         const frame = document.createElement('iframe');
         frame.src = `/?${new URLSearchParams({ ...(scene === '/' ? {} : { 'render-scene': scene }), ...(options.silent || sceneSource === undefined ? { silent: '1' } : {}), ...(options.excludeTelao ? { 'exclude-telao': '1' } : {}) })}`;

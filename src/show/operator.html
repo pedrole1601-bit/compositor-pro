@@ -24,6 +24,7 @@
         <button id="library-open" type="button" aria-haspopup="dialog" aria-controls="library-dialog">Biblioteca</button>
       </div>
       <div id="rundown" class="rundown-list"></div>
+      <button id="library-undo" class="library-undo" type="button" hidden>Desfazer inserção</button>
       <div class="rundown-foot"><button id="backup">Preparar pacote</button><button id="restore">Importar</button><input id="import-file" type="file" accept=".json,.cpro,.zip,application/json,application/zip" hidden></div>
     </aside>
 
@@ -52,6 +53,7 @@
         <div class="sync-caption"><strong>Sincronia de banda</strong><span id="transport-state">Manual</span></div>
         <button id="clock" title="Avança pelas batidas marcadas com o BPM do item">Iniciar BPM</button>
         <button id="midi" title="Receber o relógio de um dispositivo MIDI">Conectar MIDI</button>
+        <button id="stage-message-open" type="button" aria-haspopup="dialog">Recado de palco</button>
         <label id="midi-field" hidden>Entrada <select id="midi-device"></select></label>
         <button id="resume-show" hidden>Último slide na prévia</button>
       </footer>
@@ -107,8 +109,9 @@
       <div class="editor-body">
         <section class="editor-content">
           <label>Título<input name="title" maxlength="120" required></label>
-          <div class="fields"><label>Tipo<select name="kind"></select></label><label id="item-reference">Referência<input name="reference" maxlength="120" placeholder="Ex. Salmo 46:10"></label></div>
+          <div id="item-kind-fields" class="fields"><label>Tipo<select name="kind"></select></label><label id="item-reference">Referência<input name="reference" maxlength="120" placeholder="Ex. Salmo 46:10"></label></div>
           <p id="scene-item-help" class="hint" hidden>Use uma cena para uma abertura, um intervalo ou um encerramento. Depois de salvar, escolha o que aparecerá no telão.</p>
+          <p id="pdf-item-help" class="hint" hidden>As páginas são exibidas como imagens. Para trocar o conteúdo, importe o PDF revisado pela Biblioteca.</p>
           <div id="item-text-fields">
             <label>Texto dos slides<textarea name="text" rows="8" required aria-describedby="text-help" placeholder="[Verso 1]&#10;Primeira linha&#10;Segunda linha&#10;&#10;[Refrão]&#10;…"></textarea></label>
             <p id="text-help" class="hint">Separe os slides com uma linha em branco. Use <code>[Refrão]</code> para nomear um bloco.</p>

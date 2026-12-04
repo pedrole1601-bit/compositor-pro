@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { accessSync, constants as fsConstants, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -7,13 +7,15 @@ import type { Express } from 'express';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 import { adjacent, defaultLook, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
-import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, Transport } from '../shared/show.js';
+import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, StageMessage, Transport } from '../shared/show.js';
 import { setupRundownRoutes } from './rundown-http.js';
 import { commitEventImport } from './event-transaction.js';
 import { buildOverlay, setupQRTool } from './onair.js';
 import type { OnAirOverlay } from '../shared/onair.js';
 import { setupMediaConverter } from './media-converter.js';
-import { inspectMedia } from './rundown-package.js';
+import { getPageImageName, inspectMedia } from './rundown-package.js';
+import { createLibraryBlocks } from './library-blocks.js';
+import { setupPdfSlides } from './pdf-slides.js';
 import type { Resolution, Scene } from '../shared/types.js';
 
 export function isLocal(req: IncomingMessage): boolean {
@@ -34,12 +36,15 @@ export function parseLibrary(value: unknown): ShowItem[] {
     }
     ids.add(item.id);
     validateLook(item.look);
+    const pageDeck = item.look.background === 'paginas';
+    if (pageDeck && item.kind !== 'cena') throw new Error('Páginas importadas precisam estar em um item visual.');
     let lastBeat = 0;
     for (const slide of item.slides) {
       if (!slide || typeof slide.text !== 'string' || (!slide.text.trim() && item.kind !== 'cena') || slide.text.length > 700 ||
           typeof slide.label !== 'string' || slide.label.length > 60) {
         throw new Error('Use até 700 caracteres por bloco de texto.');
       }
+      if (pageDeck ? !getPageImageName(slide.image) : slide.image !== undefined) throw new Error('Imagem de página inválida.');
       if (slide.beat === null) continue;
       if (!Number.isInteger(slide.beat) || slide.beat <= lastBeat || slide.beat > 10000) {
         throw new Error('As marcações precisam ser batidas inteiras crescentes, de 1 a 10000.');
@@ -142,6 +147,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   const screenFile = path.join(dataPath, 'telas.json');
   const cueFile = path.join(dataPath, 'retomada.json');
   const previousFile = `${file}.anterior`;
+  const uploadsDir = path.resolve(dataPath, 'uploads');
   function load<T>(filename: string, defaults: T, parse: (value: any) => T): T {
     try { return parse(JSON.parse(readFileSync(filename, 'utf8'))); }
     catch (error) {
@@ -167,6 +173,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       library = demo;
     }
   }
+  const blockCatalog = createLibraryBlocks(dataPath, parseLibrary);
   let screens = { ...load(screenFile, defaultScreens, parseScreens), revision: 0 };
   let revision = 0;
   let live: Cursor | null = null;
@@ -178,12 +185,14 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   let videoStartedAt: number | null = null;
   let keys: { remote: string; stage: string } | null = null;
   let overlay: OnAirOverlay | null = null;
+  let stageMessage: StageMessage | null = null;
   let overlayEpoch = 0;
   let overlayTimer: ReturnType<typeof setTimeout> | undefined;
   let resume: ({ cursor: Cursor; text: string }) | null = null;
   try { resume = JSON.parse(readFileSync(cueFile, 'utf8')); } catch { }
   if (!resume || !Number.isInteger(resume.cursor?.index) || typeof resume.text !== 'string') resume = null;
   const sockets = new Map<WebSocket, { role: Role; local: boolean; profile?: string }>();
+  const libraryInsertions = new WeakMap<WebSocket, { id: string; ids: Set<string>; revision: number }>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 2_000_000 });
   const pages = { '/apresentar': 'operator', '/projecao': 'projection', '/espelho': 'mirror', '/controle': 'remote', '/palco': 'stage' } as const;
   const render = (role: Role) => path.join(publicPath, 'src/show', `${role}.html`);
@@ -207,7 +216,6 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     const scenes = (sceneCatalog?.list() ?? []).map(scene => ({
       kind: 'scene' as const, id: scene.id, title: scene.nome, detail: scene.id,
     }));
-    const uploadsDir = path.resolve(dataPath, 'uploads');
     let videos: { kind: 'video'; id: string; title: string; detail: string; url: string }[] = [];
     try {
       videos = readdirSync(uploadsDir, { withFileTypes: true })
@@ -221,24 +229,62 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
           } catch { return []; }
         });
     } catch { /* uploads may not exist yet */ }
-    res.set('Cache-Control', 'no-store').json({ entries: [...scenes, ...videos] });
+    let blocks: ReturnType<typeof blockCatalog.list> = [];
+    let blockError: string | undefined;
+    try { blocks = blockCatalog.list(); }
+    catch (error) { blockError = error instanceof Error ? error.message : 'Não foi possível ler o catálogo de blocos.'; }
+    const blockEntries = blocks.map(block => {
+      const single = block.items.length === 1 && block.items[0];
+      const pdf = single && single.look.background === 'paginas';
+      const detail = pdf ? `${single.slides.length} ${single.slides.length === 1 ? 'página' : 'páginas'}` :
+        single ? '1 item' : `${block.items.length} itens`;
+      return {
+        kind: 'block' as const, id: block.id, title: block.title, detail,
+        items: block.items.map(item => ({ title: item.title, kind: item.kind, slideCount: item.slides.length })),
+        ...(block.preset ? { preset: true as const } : {}),
+        ...(pdf ? { format: 'pdf' } : {}),
+      };
+    });
+    res.set('Cache-Control', 'no-store').json({ entries: [...scenes, ...videos, ...blockEntries], ...(blockError ? { error: blockError } : {}) });
   });
+  app.get('/api/biblioteca/blocos/:id/:index', (req, res) => {
+    if (!isLocal(req)) return res.sendStatus(404);
+    if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return res.sendStatus(403);
+    if (!/^\d{1,2}$/.test(req.params.index)) return res.sendStatus(404);
+    try {
+      const source = blockCatalog.get(req.params.id)?.items[Number(req.params.index)];
+      const position = req.query.slide ?? '0';
+      const slide = typeof position === 'string' && /^\d{1,2}$/.test(position) ? source?.slides[Number(position)] : undefined;
+      if (!source || !slide) return res.sendStatus(404);
+      const item = { ...source, slides: [slide] };
+      const inspection = inspectMedia([item], uploadsDir, sceneCatalog);
+      if (inspection.missing.length) return res.status(409).json({ error: 'A mídia deste item está indisponível.' });
+      res.set('Cache-Control', 'no-store').json({ item });
+    } catch {
+      res.status(503).json({ error: 'Não foi possível abrir esta prévia.' });
+    }
+  });
+  setupPdfSlides(app, dataPath, isLocal, blockCatalog.saveDeck);
   app.get('/api/compositor/scene-program/:version', (req, res) => {
     if (!isLocal(req) || !sceneProgram || req.params.version !== sceneProgram.version) return res.sendStatus(404);
     const { scene, resolution, startedAt } = sceneProgram;
     res.set('Cache-Control', 'no-store').json({ scene, resolution, startedAt });
   });
 
+  const stageKey = (seed: string, profile: string) => createHmac('sha256', seed).update(profile).digest('base64url');
   const pairedLinks = async () => {
+    const session = keys;
+    if (!session) return { links: [], enabled: false };
     const addresses = Object.values(networkInterfaces()).flat().flatMap(info =>
       info?.family === 'IPv4' && !info.internal && !info.address.startsWith('169.254.') ? [info.address] : []);
     const links = await Promise.all(addresses.map(async address => {
       const base = `http://${address}:${port}`;
-      const remote = `${base}/controle#${keys!.remote}`;
-      const stage = `${base}/palco#${keys!.stage}`;
-      return { address, remote, stage, qr: await QRCode.toDataURL(remote, { margin: 2, width: 192 }) };
+      const remote = `${base}/controle#${session.remote}`;
+      const stages = Object.fromEntries(screens.stages.map(({ id }) =>
+        [id, `${base}/palco?retorno=${encodeURIComponent(id)}#${stageKey(session.stage, id)}`]));
+      return { address, remote, stages, qr: await QRCode.toDataURL(remote, { margin: 2, width: 192 }) };
     }));
-    return { links, enabled: !!keys };
+    return keys === session ? { links, enabled: true } : { links: [], enabled: false };
   };
 
   // Match the browser origin, and require a scoped fragment token for LAN clients.
@@ -267,6 +313,13 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     if (!scene) throw new Error(`A cena vinculada "${id}" não existe mais.`);
     const version = randomBytes(18).toString('base64url');
     return { version, scene: structuredClone(scene), resolution: structuredClone(scene.resolucao ?? sceneCatalog!.resolution()), startedAt: Date.now() };
+  }
+  function verifyPage(item: ShowItem | null, index: number): void {
+    if (item?.look.background !== 'paginas') return;
+    const slide = item.slides[index];
+    if (!slide || inspectMedia([{ ...item, slides: [slide] }], uploadsDir).missing.length) {
+      throw new Error(`A página ${index + 1} de “${item.title}” está indisponível. Confira a mídia e tente novamente.`);
+    }
   }
 
   function setLiveItem(item: ShowItem | null): void {
@@ -321,6 +374,10 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       next: following && followingItem ? { title: followingItem.title, slide: followingItem.slides[following.index] } : null,
       ...(role === 'operator' ? { recoveredLibrary, resume: !live && resume && itemAt(resume.cursor)?.slides[resume.cursor.index]?.text === resume.text ? resume.cursor : null } : {}),
       ...(role === 'operator' || role === 'projection' || role === 'mirror' ? { overlay } : {}),
+      ...(role === 'operator' ? { stageMessage } : role === 'stage' ? {
+        stageMessage: screens.stages.some(stage => stage.id === profile) &&
+          (stageMessage?.target === null || stageMessage?.target === profile) ? stageMessage : null,
+      } : {}),
     };
   }
 
@@ -402,12 +459,13 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
           const requested = msg.role as Role;
           const local = isLocal(req);
           const sameOrigin = req.headers.origin === `http://${req.headers.host}`;
+          const profile = typeof msg.profile === 'string' ? msg.profile || 'principal' : 'principal';
           const allowed = (local && (requested === 'operator' || requested === 'projection' || requested === 'stage')) ||
             (requested === 'mirror' && local && sameOrigin) ||
-            (requested === 'remote' || requested === 'stage') && keys && msg.key === keys[requested];
+            keys && ((requested === 'remote' && msg.key === keys.remote) ||
+              (requested === 'stage' && screens.stages.some(stage => stage.id === profile) && msg.key === stageKey(keys.stage, profile)));
           if (!allowed) return client.close(1008, 'Pareamento inválido');
           clearTimeout(unauthenticated);
-          const profile = typeof msg.profile === 'string' ? msg.profile || 'principal' : 'principal';
           sockets.set(client, { role: requested, local, profile });
           send(client, { state: snapshot(requested, profile) });
           return;
@@ -424,6 +482,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
             const next = adjacentLive(msg.step);
             if (!next) return;
             const nextItem = next.id !== live?.id ? itemAt(next) : liveItem;
+            verifyPage(nextItem, next.index);
             const nextProgram = next.id !== live?.id && nextItem ? prepareSceneSource(nextItem) : null;
             if (next.id !== live?.id) {
               setLiveItem(nextItem);
@@ -463,11 +522,26 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
               case 'overlay-clear':
                 clearOverlay();
                 break;
+              case 'stage-message': {
+                const text = typeof msg.text === 'string' ? msg.text.trim() : '';
+                if (!text || text.length > 160) throw new Error('Escreva um recado de até 160 caracteres.');
+                if (msg.target === null ? !screens.stages.length : !screens.stages.some(stage => stage.id === msg.target)) {
+                  throw new Error('O destino não está disponível. Confira os perfis em Telas e retornos.');
+                }
+                stageMessage = { text, target: msg.target };
+                send(client, { stageMessageSaved: true });
+                break;
+              }
+              case 'stage-message-clear':
+                stageMessage = null;
+                send(client, { stageMessageSaved: true });
+                break;
               case 'cue': {
                 let item = itemAt(msg.cursor);
                 const index = msg.cursor?.index;
                 if (!item || !Number.isInteger(index) || !item.slides[index]) return;
                 const candidate = msg.look !== undefined ? { ...item, look: msg.look } : item;
+                verifyPage(candidate, index);
                 const nextProgram = prepareSceneSource(candidate);
                 if (msg.look !== undefined) item = saveLook(item, msg.look, msg.revision);
                 sceneProgram = nextProgram;
@@ -497,42 +571,74 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 if (!Number.isInteger(msg.revision) || msg.revision !== revision) {
                   throw new Error('O roteiro mudou em outra janela. Reabra a biblioteca e liste os itens novamente.');
                 }
-                if (msg.kind !== 'scene' && msg.kind !== 'video') throw new Error('Tipo de item inválido. Reabra e liste a biblioteca.');
+                if (msg.kind !== 'scene' && msg.kind !== 'video' && msg.kind !== 'block') throw new Error('Tipo de item inválido. Reabra e liste a biblioteca.');
                 const entryId = typeof msg.id === 'string' ? msg.id : '';
-                let item: ShowItem;
-                if (msg.kind === 'scene') {
+                let addedItems: ShowItem[];
+                if (msg.kind === 'block') {
+                  const block = blockCatalog.get(entryId);
+                  if (!block) throw new Error('O bloco não está mais disponível. Atualize a biblioteca.');
+                  addedItems = structuredClone(block.items).map(item => ({ ...item, id: randomBytes(12).toString('hex') }));
+                } else if (msg.kind === 'scene') {
                   const scene = sceneCatalog?.get(entryId);
                   if (!scene) throw new Error('A cena não está mais disponível. Reabra a biblioteca e liste os itens novamente.');
-                  item = {
+                  addedItems = [{
                     id: randomBytes(12).toString('hex'), title: scene.nome, kind: 'cena', reference: '', bpm: 80,
                     slides: [{ label: '', text: '', beat: null }],
                     look: { ...defaultLook, background: 'cena', sceneId: scene.id, shade: 0 },
-                  };
+                  }];
                 } else {
                   if (!libraryVideo.test(entryId)) throw new Error('Arquivo de vídeo inválido. Atualize a biblioteca.');
-                  const uploadsDir = path.resolve(dataPath, 'uploads');
                   const fullPath = path.resolve(uploadsDir, entryId);
                   try {
                     if (path.dirname(fullPath) !== uploadsDir || !lstatSync(fullPath).isFile()) throw new Error();
                     accessSync(fullPath, fsConstants.R_OK);
                   } catch { throw new Error('O vídeo não está mais disponível ou legível. Reabra a biblioteca e liste os itens novamente.'); }
-                  item = {
+                  addedItems = [{
                     id: randomBytes(12).toString('hex'), title: videoTitle(entryId, library), kind: 'cena', reference: '', bpm: 80,
                     slides: [{ label: '', text: '', beat: null }],
                     look: { ...defaultLook, background: 'video', video: `/uploads/${entryId}`, shade: 0 },
-                  };
+                  }];
                 }
-                const media = inspectMedia([item], path.resolve(dataPath, 'uploads'), sceneCatalog);
-                if (media.missing.length) throw new Error('A mídia desta cena ou vídeo não está disponível ou legível. Reabra a biblioteca e liste os itens novamente.');
+                if (library.length + addedItems.length > 150) throw new Error('O roteiro comporta até 150 itens.');
+                const media = inspectMedia(addedItems, uploadsDir, sceneCatalog);
+                if (media.missing.length) {
+                  const { title, file: missing } = media.missing[0];
+                  throw new Error(`Mídia indisponível em “${title}” (${missing}). Nenhum item foi adicionado.`);
+                }
                 if (msg.afterId !== null && (typeof msg.afterId !== 'string' || !library.some(existing => existing.id === msg.afterId))) {
                   throw new Error('O ponto de inserção mudou. Reabra a biblioteca e liste os itens novamente.');
                 }
                 const insertion = msg.afterId === null ? library.length : library.findIndex(existing => existing.id === msg.afterId) + 1;
                 const updated = [...library];
-                updated.splice(insertion, 0, item);
+                updated.splice(insertion, 0, ...addedItems);
                 saveLibrary(updated, msg.revision);
-                send(client, { libraryAdded: { id: item.id } });
+                const id = addedItems[0].id;
+                const ids = addedItems.map(item => item.id);
+                libraryInsertions.set(client, { id, ids: new Set(ids), revision });
+                send(client, { libraryAdded: { id, ids, count: ids.length } });
                 break;
+              }
+              case 'library-undo': {
+                const added = libraryInsertions.get(client);
+                if (!added || added.id !== msg.id || revision !== added.revision) {
+                  throw new Error('O roteiro mudou. A inserção pode ser ajustada no próprio roteiro.');
+                }
+                if (live && added.ids.has(live.id)) throw new Error('Retire o item inserido do ar antes de alterar o roteiro.');
+                saveLibrary(library.filter(item => !added.ids.has(item.id)), added.revision);
+                libraryInsertions.delete(client);
+                send(client, { libraryUndone: true });
+                break;
+              }
+              case 'library-block-save': {
+                if (!Number.isInteger(msg.revision) || msg.revision !== revision) throw new Error('O roteiro mudou em outra janela. Reabra a biblioteca e liste os itens novamente.');
+                const id = blockCatalog.save(msg.title, msg.ids, library);
+                send(client, { libraryBlockSaved: { id } });
+                return;
+              }
+              case 'library-block-delete': {
+                blockCatalog.delete(msg.id);
+                send(client, { libraryBlockDeleted: { id: msg.id } });
+                return;
               }
               case 'screens': {
                 if (msg.screens?.revision !== screens.revision) throw new Error('As telas mudaram em outra janela. Reabra as configurações.');
@@ -540,6 +646,11 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 const saved = { projection: candidate.projection, stages: candidate.stages, revision: screens.revision + 1 };
                 store(screenFile, saved);
                 screens = saved;
+                const stageIds = new Set(screens.stages.map(stage => stage.id));
+                if (stageMessage && (!stageIds.size || stageMessage.target !== null && !stageIds.has(stageMessage.target))) stageMessage = null;
+                for (const [peer, access] of sockets) {
+                  if (access.role === 'stage' && !access.local && !stageIds.has(access.profile ?? 'principal')) peer.close(1008, 'Retorno removido');
+                }
                 publish();
                 send(client, { screensSaved: true });
                 return;
@@ -603,6 +714,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       live = transport = resume = null;
       setLiveItem(null);
       sceneProgram = null;
+      stageMessage = null;
       try { store(cueFile, {}); } catch { }
       publish();
     },
@@ -619,7 +731,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
         if (value && typeof value === 'object') return Object.values(value).some(used);
         return false;
       };
-      return library.some(item => item.look.video.toLowerCase() === url) || liveItem?.look.video.toLowerCase() === url ||
+      const usesMedia = (item: ShowItem) => item.look.video.toLowerCase() === url || item.slides.some(slide => slide.image?.toLowerCase() === url);
+      return library.some(usesMedia) || !!(liveItem && usesMedia(liveItem)) ||
+        (() => { try { return blockCatalog.list().some(block => block.items.some(usesMedia)); } catch { return true; } })() ||
         (sceneCatalog?.list().some(scene => used(scene)) ?? false) || !!(sceneProgram && used(sceneProgram.scene));
     },
   };

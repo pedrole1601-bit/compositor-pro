@@ -3,13 +3,14 @@ import './studio.css';
 import { defaultLook, defaultScreens, kinds } from '../shared/show.js';
 import type { Cursor, ShowItem, ShowState, Slide } from '../shared/show.js';
 import { connect, element } from './connection.js';
-import type { PairLink } from './connection.js';
+import type { Message, PairLink } from './connection.js';
 import { composition } from './composition.js';
 import { openProjection, screenControls } from './screens.js';
 import { createStudio } from './studio.js';
 import { setupToolbox } from './toolbox.js';
 import { setupScenes } from './scenes.js';
 import { setupLibrary } from './library.js';
+import { setupStageMessage } from './stage-message.js';
 
 const editor = element<HTMLDialogElement>('editor');
 const form = element<HTMLFormElement>('editor-form');
@@ -21,11 +22,13 @@ const importFile = element<HTMLInputElement>('import-file');
 const textFile = element<HTMLInputElement>('text-file');
 const midiButton = element<HTMLButtonElement>('midi');
 const clockButton = element<HTMLButtonElement>('clock');
+const stageMessageButton = element<HTMLButtonElement>('stage-message-open');
+const undoButton = element<HTMLButtonElement>('library-undo');
 const midiDevice = element<HTMLSelectElement>('midi-device');
 const saveButton = element<HTMLButtonElement>('save');
 const modes = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 const steps = [...document.querySelectorAll<HTMLButtonElement>('[data-step]')];
-const buttons = ['add', 'pair', 'take', 'edit', 'clock', 'midi', 'backup', 'restore', 'screens', 'library-open'].map(element<HTMLButtonElement>);
+const buttons = ['add', 'pair', 'take', 'edit', 'clock', 'midi', 'backup', 'restore', 'screens', 'library-open', 'stage-message-open'].map(element<HTMLButtonElement>);
 const drawPreview = composition(element('preview'), 'Selecione um slide');
 const drawLive = composition(element('live'), 'Aguardando apresentação');
 const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
@@ -38,7 +41,7 @@ let pendingSelection: Cursor | null = null;
 let saving = false;
 let online = false;
 let links: PairLink[] = [];
-let stageRequests: ((url?: string) => void)[] = [];
+const stageRequests = new Set<(link?: PairLink) => void>();
 let noticeTimeout: number;
 let rundownKey = '';
 let slidesKey = '';
@@ -50,12 +53,22 @@ let recoveryAnnounced = false;
 const sceneReturn = new URLSearchParams(location.search);
 let returning = sceneReturn.has('item') && sceneReturn.has('slide');
 let openScenesAfterSave = false;
-let insertedFromLibrary: string | null = null;
+let insertedFromLibrary: Message['libraryAdded'];
+let undoInsertion: { id: string; ids: string[]; revision: number } | null = null;
+let undoPending = false;
 
 const send = connect('operator', message => {
   if (message.libraryAdded) {
-    insertedFromLibrary = message.libraryAdded.id;
-    libraryPanel.saved();
+    insertedFromLibrary = message.libraryAdded;
+    libraryPanel.saved('library-add');
+  }
+  if (message.libraryBlockSaved) libraryPanel.saved('library-block-save', message.libraryBlockSaved.id);
+  if (message.libraryBlockDeleted) libraryPanel.saved('library-block-delete');
+  if (message.stageMessageSaved) stageMessagePanel.saved();
+  if (message.libraryUndone) {
+    undoInsertion = null;
+    undoPending = false;
+    notice('Inserção desfeita.');
   }
   if (message.saved) {
     saving = false;
@@ -65,20 +78,24 @@ const send = connect('operator', message => {
     notice('Roteiro salvo.');
   }
   if (message.error) {
+    undoPending = false;
+    undoButton.disabled = false;
     saving = false;
     pendingSelection = null;
     openScenesAfterSave = false;
     saveButton.disabled = false;
     if (element<HTMLDialogElement>('screens-dialog').open) screens.error(message.error);
     else if (editor.open) element('editor-error').textContent = message.error;
-    else if (!libraryPanel.error(message.error) && !toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
+    else if (!libraryPanel.error(message.error) && !stageMessagePanel.error(message.error) && !toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
   }
   if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
   if (message.state) {
     state = message.state;
-    const added = state.library.find(item => item.id === insertedFromLibrary);
+    const added = state.library.find(item => item.id === insertedFromLibrary?.id);
+    const addedCount = insertedFromLibrary?.count ?? 1;
     if (added) {
-      insertedFromLibrary = null;
+      if (insertedFromLibrary) undoInsertion = { id: added.id, ids: insertedFromLibrary.ids, revision: state.revision };
+      insertedFromLibrary = undefined;
       selection = { id: added.id, index: 0 };
       search.value = '';
     }
@@ -104,7 +121,7 @@ const send = connect('operator', message => {
     render();
     if (added) {
       element('rundown').querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(added.id)}"]`)?.focus();
-      notice('Item adicionado ao roteiro e selecionado na prévia.');
+      notice(addedCount > 1 ? `${addedCount} itens adicionados. O primeiro está na prévia.` : 'Item adicionado ao roteiro e selecionado na prévia.');
     }
     if (openScenesAfterSave && !saving) {
       openScenesAfterSave = false;
@@ -118,7 +135,9 @@ const send = connect('operator', message => {
     element('pair-status').textContent = message.enabled && !links.length ? 'Nenhum endereço Wi-Fi ou Ethernet disponível.' : '';
     element<HTMLButtonElement>('unpair').disabled = !message.enabled;
     updatePair();
-    for (const resolve of stageRequests.splice(0)) resolve((links[Number(selectAddress.value)] ?? links[0])?.stage);
+    const currentLink = links[Number(selectAddress.value)] ?? links[0];
+    for (const resolve of stageRequests) resolve(currentLink);
+    stageRequests.clear();
   }
 }, connected => {
   online = connected;
@@ -133,6 +152,9 @@ const send = connect('operator', message => {
   }
   if (!connected && element<HTMLDialogElement>('screens-dialog').open) screens.error('Conexão interrompida.');
   if (!connected) {
+    links = [];
+    undoInsertion = null;
+    undoPending = false;
     studio.error('Conexão interrompida. Confira o visual ao reconectar.');
     drawLive.resetTransition();
   }
@@ -141,17 +163,25 @@ const send = connect('operator', message => {
 const studio = createStudio(send, render, () => state.revision, () => scenes.open());
 const toolbox = setupToolbox(send, url => studio.useVideo(url));
 const scenes = setupScenes(studio.useScene, studio.save, studio.stash, render);
-const libraryPanel = setupLibrary(entry => send('library-add', { ...entry, afterId: selection?.id ?? null, revision: state.revision }));
+const libraryPanel = setupLibrary(send, title => confirm('Remover bloco da Biblioteca?', `O bloco “${title}” será retirado da Biblioteca. As cópias que estão no roteiro continuam disponíveis.`));
 element('library-open').onclick = libraryPanel.open;
+const stageMessagePanel = setupStageMessage(send);
+stageMessageButton.onclick = stageMessagePanel.open;
+undoButton.onclick = () => {
+  if (!undoInsertion || undoPending || !send('library-undo', { id: undoInsertion.id })) return;
+  undoPending = true;
+  undoButton.disabled = true;
+};
 void scenes.load();
 
-const screens = screenControls(() => state.screens, send, () => {
+const screens = screenControls(() => state.screens, send, id => {
   const current = links[Number(selectAddress.value)] ?? links[0];
-  if (current) return Promise.resolve(current.stage);
+  if (current && Object.hasOwn(current.stages, id)) return Promise.resolve(current.stages[id]);
   if (!send('pair')) return Promise.resolve(undefined);
   return new Promise(resolve => {
-    stageRequests.push(resolve);
-    setTimeout(() => resolve(undefined), 3000);
+    const finish = (link?: PairLink) => resolve(link && Object.hasOwn(link.stages, id) ? link.stages[id] : undefined);
+    stageRequests.add(finish);
+    setTimeout(() => { if (stageRequests.delete(finish)) resolve(undefined); }, 3000);
   });
 });
 
@@ -180,7 +210,7 @@ function render(replay = false): void {
   if (rundownKey !== listSignature) {
     rundownKey = listSignature;
     const filter = search.value.toLocaleLowerCase().trim();
-    const items = state.library.filter(item => `${item.title} ${item.reference} ${kinds[item.kind]}`.toLocaleLowerCase().includes(filter));
+    const items = state.library.filter(item => `${item.title} ${item.reference} ${item.look.background === 'paginas' ? 'PDF' : kinds[item.kind]}`.toLocaleLowerCase().includes(filter));
     const list = element('rundown');
     const focused = (document.activeElement as HTMLElement)?.dataset.id;
     list.replaceChildren(...items.map(item => {
@@ -198,7 +228,7 @@ function render(replay = false): void {
       const title = document.createElement('strong');
       title.textContent = item.title;
       const subtitle = document.createElement('small');
-      subtitle.textContent = kinds[item.kind];
+      subtitle.textContent = item.look.background === 'paginas' ? 'Apresentação PDF' : kinds[item.kind];
       copy.append(title, subtitle);
       button.append(marker, copy);
       button.onclick = () => selectItem(item.id);
@@ -228,7 +258,15 @@ function render(replay = false): void {
       const copy = document.createElement('span');
       copy.className = 'slide-copy';
       copy.textContent = slide.text || 'Visual da cena';
-      button.append(label, copy);
+      if (slide.image) {
+        const image = document.createElement('img');
+        image.className = 'slide-thumbnail';
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.src = slide.image;
+        button.append(label, image);
+      } else button.append(label, copy);
       button.onclick = () => selectItem(item!.id, index);
       button.ondblclick = () => studio.take({ id: item!.id, index });
       return button;
@@ -253,8 +291,17 @@ function render(replay = false): void {
     { silent: true, videoStartedAt: state.videoStartedAt });
   const changingScene = !!item && studio.hasDraft() && (preview?.look.background === 'cena' || item.look.background === 'cena');
   scenes.update(preview, selection, online, changingScene);
+  const pageDeck = item?.look.background === 'paginas';
+  element<HTMLButtonElement>('scenes').disabled ||= pageDeck;
+  element<HTMLButtonElement>('jump-visual').disabled = pageDeck;
   toolbox.update(state, online);
-  libraryPanel.update(online, item?.title ?? null);
+  libraryPanel.update(online, { items: state.library, anchor: item ?? null, revision: state.revision });
+  stageMessagePanel.update(online, state.screens, state.stageMessage ?? null);
+  const messageLabel = state.stageMessage ? 'Recado de palco · ativo' : 'Recado de palco';
+  if (stageMessageButton.textContent !== messageLabel) stageMessageButton.textContent = messageLabel;
+  if (undoInsertion?.revision !== state.revision) undoInsertion = null;
+  undoButton.hidden = !online || !undoInsertion || !!(state.live && undoInsertion.ids.includes(state.live.id));
+  undoButton.disabled = undoPending;
 
   for (const button of [...buttons, ...modes, ...steps]) button.disabled = !online;
   element<HTMLButtonElement>('take').disabled ||= !selection;
@@ -276,20 +323,25 @@ function options(name: string, labels: Record<string, string>): void {
 }
 
 function draft(): ShowItem {
+  const original = state.library.find(item => item.id === editorId);
+  if (original?.look.background === 'paginas') return { ...original, title: field('title').value.trim() };
   const kind = field('kind').value as ShowItem['kind'];
   const rawBeats = field('beats').value.split(',');
   const slides: Slide[] = kind === 'cena' ? [{ label: '', text: '', beat: null }] : field('text').value.trim().split(/\n[\t ]*\n+/).filter(Boolean).map((block, index) => {
     const labeled = /^\[([^\]\n]+)\][\t ]*\n/.exec(block);
     return { label: labeled?.[1].trim() ?? '', text: block.slice(labeled?.[0].length ?? 0).trim(), beat: rawBeats[index]?.trim() ? Number(rawBeats[index]) : null };
   });
-  const look = state.library.find(item => item.id === editorId)?.look ?? (kind === 'cena' ? { ...defaultLook, background: 'preto' as const, shade: 0 } : defaultLook);
+  const look = original?.look ?? (kind === 'cena' ? { ...defaultLook, background: 'preto' as const, shade: 0 } : defaultLook);
   return { id: editorId, title: field('title').value.trim(), kind, reference: kind === 'cena' ? '' : field('reference').value.trim(), bpm: Number(field('bpm').value), slides, look };
 }
 
 function kindFields(): void {
   const visual = field('kind').value === 'cena';
+  const pages = state.library.find(item => item.id === editorId)?.look.background === 'paginas';
   element('item-reference').hidden = element('item-text-fields').hidden = visual;
-  element('scene-item-help').hidden = !visual;
+  element('item-kind-fields').hidden = pages;
+  element('scene-item-help').hidden = !visual || pages;
+  element('pdf-item-help').hidden = !pages;
   field('text').required = !visual;
   field('bpm').disabled = visual;
 }
@@ -495,7 +547,8 @@ function updatePair() {
   const link = links[Number(selectAddress.value)];
   qr.hidden = !link;
   if (link) qr.src = link.qr;
-  for (const id of ['copy-remote', 'copy-stage']) element<HTMLButtonElement>(id).disabled = !link;
+  element<HTMLButtonElement>('copy-remote').disabled = !link;
+  element<HTMLButtonElement>('copy-stage').disabled = !primaryStageLink(link);
 }
 element('pair').onclick = () => {
   element('pair-status').textContent = 'Preparando pareamento…';
@@ -505,10 +558,15 @@ element('pair').onclick = () => {
 selectAddress.onchange = updatePair;
 element('unpair').onclick = () => { send('pair', { enable: false }); pairDialog.close(); };
 async function copy(key: 'remote' | 'stage') {
-  const link = links[Number(selectAddress.value)]?.[key];
+  const current = links[Number(selectAddress.value)];
+  const link = key === 'remote' ? current?.remote : primaryStageLink(current);
   if (!link) return;
   try { await navigator.clipboard.writeText(link); element('pair-status').textContent = 'Link copiado.'; }
   catch { element('pair-status').textContent = link; }
+}
+function primaryStageLink(link?: PairLink): string | undefined {
+  const id = state.screens.stages[0]?.id;
+  return link && id && Object.hasOwn(link.stages, id) ? link.stages[id] : undefined;
 }
 element('copy-remote').onclick = () => void copy('remote');
 element('copy-stage').onclick = () => void copy('stage');

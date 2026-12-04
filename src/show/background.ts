@@ -82,19 +82,19 @@ void main() {
     veil = 0.5 * detail + 0.4 * pow(0.5 + 0.25 * water, 3.0);
     highlight = 0.42 * pow(0.5 + 0.25 * water, 9.0) * light(p.x - p.y, 0.72);
     accent = vec3(0.10, 0.30, 0.51);
-  } else if (style < 8.5) {
+  } else if (style < 7.5) {
     vec2 rise = q - vec2(t * 0.052, t * 0.27);
     veil = (0.28 + 0.49 * clouds(rise * 2.6)) * light(p.y + 0.49, 0.28);
     highlight = 0.94 * particles(rise, 14.0, 0.055, t) * light(p.y + 0.24, 0.64);
     accent = vec3(0.48, 0.075, 0.04);
-  } else if (style < 9.5) {
+  } else if (style < 8.5) {
     vec2 nebula = q * vec2(2.1, 2.8) + vec2(t * 0.07, -t * 0.035);
     float cloud = clouds(nebula + 1.25 * detail);
     float filament = pow(max(0.0, 1.0 - abs(cloud - 0.53) * 4.4), 3.0);
     veil = 0.18 + 0.64 * smoothstep(0.28, 0.76, cloud);
     highlight = filament * 0.52 + 0.22 * particles(q + vec2(-t * 0.015, t * 0.01), 21.0, 0.038, t);
     accent = mix(tint, accentTint, smoothstep(0.31, 0.79, cloud));
-  } else {
+  } else if (style < 9.5) {
     float axis = p.x * 0.48 + p.y * 0.88;
     float fan = p.x * 1.15 - p.y * 0.16;
     float shafts = pow(max(0.0, cos(fan * 7.2 + 0.42 * sin(t * 0.38 + seed))), 24.0);
@@ -103,6 +103,24 @@ void main() {
     veil = aperture * (0.11 + 0.46 * shafts + 0.24 * haze) * light(axis + 0.08, 0.75);
     highlight = aperture * shafts * light(axis + 0.08, 0.42) * 0.72;
     accent = mix(tint, accentTint, 0.32 + 0.35 * shafts);
+  } else if (style < 10.5) {
+    vec2 drift = vec2(sin(t * 0.19), cos(t * 0.15)) * 0.065;
+    float left = 1.0 - smoothstep(0.055, 0.13, length(p + vec2(0.53, 0.15) + drift));
+    float right = 1.0 - smoothstep(0.065, 0.19, length(p - vec2(0.63, 0.22) - drift * 0.54));
+    float distant = 1.0 - smoothstep(0.04, 0.112, length(p - vec2(0.28, 0.42) + drift * 0.6));
+    float sides = smoothstep(0.2, 0.81, abs(p.x) + 0.3 * abs(p.y));
+    veil = 0.16 * detail + sides * (0.44 * left + 0.36 * right + 0.2 * distant + 0.15 * particles(q + drift, 11.0, 0.14, t));
+    highlight = sides * (0.19 * left + 0.16 * right + 0.1 * distant);
+    accent = accentTint;
+  } else {
+    float sweep = p.y - 0.17 - 0.055 * sin(t * 0.23 + seed);
+    vec2 lens = vec2(p.x + 0.52 + 0.075 * sin(t * 0.21), sweep);
+    float glare = light(length(lens * vec2(0.71, 2.15)), 0.23);
+    float streak = light(sweep, 0.014) * light(lens.x, 0.67);
+    float reflection = light(length((p - vec2(0.57, -0.1)) * vec2(1.0, 2.65)), 0.27);
+    veil = 0.19 * detail + 0.46 * glare + 0.3 * streak + 0.14 * reflection;
+    highlight = 0.58 * streak + 0.14 * glare * glare;
+    accent = mix(tint, accentTint, reflection);
   }
   float vignette = 1.0 - (vignetteAmount * 0.01) * smoothstep(0.31, 0.71, length((uv - 0.5) * vec2(1.04, 0.86)));
   vec3 color = vec3(0.035, 0.039, 0.061) + accent * (0.08 + detail * 0.19) + tint * veil * 0.85;

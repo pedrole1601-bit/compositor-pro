@@ -14,9 +14,19 @@ O estado do perfil `operator` inclui `resume`, uma posição opcional para selec
 
 ## Biblioteca da Operação
 
-`GET /api/biblioteca` lista `{ entries }` em acesso local. Cada entrada traz `kind` (`scene` ou `video`), `id`, `title`, informações de origem em `detail` quando aplicável e `url` para vídeo. O Editor e a Operação compartilham as cenas nomeadas e as mídias locais já existentes.
+`GET /api/biblioteca` lista `{ entries }` em acesso local. Cada entrada traz `kind` (`scene`, `video` ou `block`), `id`, `title` e `detail` quando aplicável. Vídeos trazem `url`. Blocos trazem resumos ordenados `items: [{ title, kind, slideCount }]`. Os valores opcionais `preset: true` e `format: 'pdf'` identificam modelos integrados e PDFs.
 
-O comando WebSocket `library-add` recebe `{ kind, id, afterId, revision }`. Use `afterId: null` para inserir no fim. O servidor confere a revisão e a disponibilidade do recurso antes de salvar. Após confirmar com `{ libraryAdded: { id } }`, envia o roteiro atualizado. A saída ao vivo só muda com o próximo comando de apresentação.
+- `GET /api/biblioteca/blocos/:id/:index?slide=0` devolve `{ item }` com o slide solicitado para a prévia local. Os índices começam em zero.
+
+- `GET /api/biblioteca/blocos/:id/:index?slide=0` devolve `{ item }` com um único slide para a prévia local. Índices começam em zero. Uma referência indisponível retorna `409`.
+- `library-block-save` recebe `{ title, ids, revision }` e devolve `{ libraryBlockSaved: { id } }`. O servidor salva cópias dos itens selecionados na ordem do roteiro. `library-block-delete` recebe `{ id }` de um bloco salvo e devolve `{ libraryBlockDeleted: { id } }`. Cópias já inseridas continuam no roteiro.
+- `library-add` recebe `{ kind, id, afterId, revision }`. Use `afterId: null` para inserir no fim. O servidor verifica a revisão e todos os recursos do lote antes de salvar. Após confirmar com `{ libraryAdded: { id, ids, count } }`, envia o roteiro atualizado. O `id` principal corresponde ao primeiro item inserido. A saída ao vivo só muda com comando de apresentação.
+- `library-undo` recebe `{ id }` do primeiro item e responde `{ libraryUndone: true }`. Desfaz a inserção mais recente daquela conexão se a revisão ainda corresponde ao roteiro e as cópias estão fora do ar.
+- `POST /api/biblioteca/pdf` recebe o cabeçalho `x-compositor-tool: pdf-slides` e um formulário com `title` e até 40 campos `pages` em JPEG. A interface renderiza o PDF localmente para gerar essas páginas. A resposta `201` traz `{ id, pages }` de um bloco inserível. O item do bloco tem `kind: 'cena'`, `look.background: 'paginas'` e o campo `image` em cada slide. O catálogo é local. O pacote `.cpro` inclui as páginas usadas pelo roteiro.
+
+## Recados de palco
+
+O operador envia `stage-message` com `{ text, target }`. Use `target: null` para todos os perfis ou o ID de um retorno configurado. `stage-message-clear` retira o recado. O servidor confirma ambos com `{ stageMessageSaved: true }`. O operador e os retornos elegíveis recebem `state.stageMessage`. A projeção, o espelho e o celular omitem o recado. Em rede, cada URL de palco usa um token vinculado ao perfil. O recado fica na sessão e desaparece ao reabrir o aplicativo.
 
 ## Portabilidade
 

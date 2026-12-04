@@ -18,7 +18,7 @@ export function openProjection(settings: ProjectionSettings): void {
 export function screenControls(
   settings: () => ScreenSettings,
   send: (action: string, values?: object) => boolean,
-  getStageLink: () => Promise<string | undefined>,
+  getStageLink: (id: string) => Promise<string | undefined>,
 ) {
   const dialog = element<HTMLDialogElement>('screens-dialog');
   const list = element('stage-profiles');
@@ -67,12 +67,10 @@ export function screenControls(
     card.querySelector<HTMLButtonElement>('[data-copy]')!.onclick = async () => {
       if (!settings().stages.some(entry => entry.id === stage.id)) { status.textContent = 'Salve o retorno antes de copiar o link.'; return; }
       status.textContent = 'Preparando link…';
-      const base = await getStageLink();
-      if (!base) { status.textContent = 'Nenhum endereço de rede disponível.'; return; }
-      const url = new URL(base);
-      url.searchParams.set('retorno', stage.id);
-      try { await navigator.clipboard.writeText(url.href); status.textContent = 'Link copiado.'; }
-      catch { status.textContent = url.href; }
+      const url = await getStageLink(stage.id);
+      if (!url) { status.textContent = 'Nenhum endereço de rede disponível.'; return; }
+      try { await navigator.clipboard.writeText(url); status.textContent = 'Link copiado.'; }
+      catch { status.textContent = url; }
     };
     card.querySelector<HTMLButtonElement>('[data-remove]')!.onclick = () => { card.remove(); add.disabled = false; };
     list.append(card);

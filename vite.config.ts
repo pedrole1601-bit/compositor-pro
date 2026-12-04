@@ -1,15 +1,27 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { cpSync } from 'node:fs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = resolve(__filename, '..');
+const dist = resolve(__dirname, 'dist/public');
 
 export default defineConfig({
   root: '.',
   base: '/',
+  plugins: [{
+    name: 'pdf-rendering-assets',
+    writeBundle() {
+      const vendor = resolve(__dirname, 'node_modules/pdfjs-dist');
+      for (const directory of ['cmaps', 'standard_fonts', 'iccs', 'wasm']) {
+        cpSync(resolve(vendor, directory), resolve(dist, 'assets/pdf', directory), { recursive: true });
+      }
+      cpSync(resolve(vendor, 'LICENSE'), resolve(dist, 'assets/pdf/LICENSE'));
+    },
+  }],
   build: {
-    outDir: resolve(__dirname, 'dist/public'),
+    outDir: dist,
     emptyOutDir: true,
     rollupOptions: {
       input: {
