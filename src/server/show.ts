@@ -1,18 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import type { Express } from 'express';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
-import { adjacent, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
+import { adjacent, defaultLook, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
 import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, Transport } from '../shared/show.js';
 import { setupRundownRoutes } from './rundown-http.js';
 import { commitEventImport } from './event-transaction.js';
 import { buildOverlay, setupQRTool } from './onair.js';
 import type { OnAirOverlay } from '../shared/onair.js';
 import { setupMediaConverter } from './media-converter.js';
+import { inspectMedia } from './rundown-package.js';
 import type { Resolution, Scene } from '../shared/types.js';
 
 export function isLocal(req: IncomingMessage): boolean {
@@ -93,6 +94,16 @@ function parseScreens(value: ScreenSettings): ScreenSettings {
 
 type Role = 'operator' | 'projection' | 'mirror' | 'remote' | 'stage';
 type Display = ShowState['display'];
+const libraryVideo = /^[\w.-]{1,220}\.(?:mp4|webm)$/i;
+
+function videoTitle(file: string, library: ShowItem[]): string {
+  const inRundown = library.find(item => item.look.background === 'video' && item.look.video === `/uploads/${file}`);
+  if (/^pacote-[a-f0-9]{64}\./i.test(file) && inRundown) return inRundown.title;
+  const stem = path.parse(file).name;
+  const title = stem.replace(/^[a-z0-9]{17}-/i, '').replace(/_/g, ' ').trim();
+  return (title || stem).slice(0, 120);
+}
+
 interface SceneCatalog {
   list(): Scene[];
   get(id: string): Scene | null;
@@ -189,6 +200,28 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     const scene = sceneCatalog.get(req.params.id);
     if (!scene) return res.sendStatus(404);
     res.set('Cache-Control', 'no-store').json({ scene, resolution: scene.resolucao ?? sceneCatalog.resolution() });
+  });
+  app.get('/api/biblioteca', (req, res) => {
+    if (!isLocal(req)) return res.sendStatus(404);
+    if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return res.sendStatus(403);
+    const scenes = (sceneCatalog?.list() ?? []).map(scene => ({
+      kind: 'scene' as const, id: scene.id, title: scene.nome, detail: scene.id,
+    }));
+    const uploadsDir = path.resolve(dataPath, 'uploads');
+    let videos: { kind: 'video'; id: string; title: string; detail: string; url: string }[] = [];
+    try {
+      videos = readdirSync(uploadsDir, { withFileTypes: true })
+        .filter(entry => entry.isFile() && libraryVideo.test(entry.name))
+        .flatMap(entry => {
+          try {
+            const fullPath = path.resolve(uploadsDir, entry.name);
+            if (path.dirname(fullPath) !== uploadsDir) return [];
+            accessSync(fullPath, fsConstants.R_OK);
+            return [{ kind: 'video' as const, id: entry.name, title: videoTitle(entry.name, library), detail: entry.name, url: `/uploads/${entry.name}` }];
+          } catch { return []; }
+        });
+    } catch { /* uploads may not exist yet */ }
+    res.set('Cache-Control', 'no-store').json({ entries: [...scenes, ...videos] });
   });
   app.get('/api/compositor/scene-program/:version', (req, res) => {
     if (!isLocal(req) || !sceneProgram || req.params.version !== sceneProgram.version) return res.sendStatus(404);
@@ -458,6 +491,47 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 saveLibrary(msg.library, msg.revision);
                 if (live && !itemAt(live)) { live = transport = sceneProgram = null; setLiveItem(null); setDisplay('black'); }
                 send(client, { saved: true });
+                break;
+              }
+              case 'library-add': {
+                if (!Number.isInteger(msg.revision) || msg.revision !== revision) {
+                  throw new Error('O roteiro mudou em outra janela. Reabra a biblioteca e liste os itens novamente.');
+                }
+                if (msg.kind !== 'scene' && msg.kind !== 'video') throw new Error('Tipo de item inválido. Reabra e liste a biblioteca.');
+                const entryId = typeof msg.id === 'string' ? msg.id : '';
+                let item: ShowItem;
+                if (msg.kind === 'scene') {
+                  const scene = sceneCatalog?.get(entryId);
+                  if (!scene) throw new Error('A cena não está mais disponível. Reabra a biblioteca e liste os itens novamente.');
+                  item = {
+                    id: randomBytes(12).toString('hex'), title: scene.nome, kind: 'cena', reference: '', bpm: 80,
+                    slides: [{ label: '', text: '', beat: null }],
+                    look: { ...defaultLook, background: 'cena', sceneId: scene.id, shade: 0 },
+                  };
+                } else {
+                  if (!libraryVideo.test(entryId)) throw new Error('Arquivo de vídeo inválido. Atualize a biblioteca.');
+                  const uploadsDir = path.resolve(dataPath, 'uploads');
+                  const fullPath = path.resolve(uploadsDir, entryId);
+                  try {
+                    if (path.dirname(fullPath) !== uploadsDir || !lstatSync(fullPath).isFile()) throw new Error();
+                    accessSync(fullPath, fsConstants.R_OK);
+                  } catch { throw new Error('O vídeo não está mais disponível ou legível. Reabra a biblioteca e liste os itens novamente.'); }
+                  item = {
+                    id: randomBytes(12).toString('hex'), title: videoTitle(entryId, library), kind: 'cena', reference: '', bpm: 80,
+                    slides: [{ label: '', text: '', beat: null }],
+                    look: { ...defaultLook, background: 'video', video: `/uploads/${entryId}`, shade: 0 },
+                  };
+                }
+                const media = inspectMedia([item], path.resolve(dataPath, 'uploads'), sceneCatalog);
+                if (media.missing.length) throw new Error('A mídia desta cena ou vídeo não está disponível ou legível. Reabra a biblioteca e liste os itens novamente.');
+                if (msg.afterId !== null && (typeof msg.afterId !== 'string' || !library.some(existing => existing.id === msg.afterId))) {
+                  throw new Error('O ponto de inserção mudou. Reabra a biblioteca e liste os itens novamente.');
+                }
+                const insertion = msg.afterId === null ? library.length : library.findIndex(existing => existing.id === msg.afterId) + 1;
+                const updated = [...library];
+                updated.splice(insertion, 0, item);
+                saveLibrary(updated, msg.revision);
+                send(client, { libraryAdded: { id: item.id } });
                 break;
               }
               case 'screens': {

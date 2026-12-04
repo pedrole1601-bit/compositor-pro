@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -155,6 +155,36 @@ test('sincroniza projeção e dois retornos e restringe os comandos por função
     operator.send('cue', { cursor: { id: 'evento', index: 0 } });
     const republished = await projection.wait(message => message.state?.take === 5);
     assert.equal(await getScene(republished.state.sceneSource), 'Abertura atualizada');
+
+    const uploads = path.join(temp, 'uploads');
+    mkdirSync(uploads, { recursive: true });
+    const video = Buffer.alloc(32);
+    video.write('ftyp', 4);
+    writeFileSync(path.join(uploads, 'abertura.mp4'), video);
+    writeFileSync(path.join(uploads, 'apenas-texto.mp4'), 'sem cabeçalho de vídeo');
+    const catalog = await fetch(`${http}/api/biblioteca`);
+    assert.equal(catalog.status, 200);
+    const { entries } = await catalog.json();
+    assert.ok(entries.some((entry: any) => entry.id === scene.id && entry.kind === 'scene'));
+    assert.ok(entries.some((entry: any) => entry.id === 'abertura.mp4' && entry.kind === 'video'));
+    assert.equal((await fetch(`${http}/api/biblioteca`, { headers: { Origin: 'https://example.test' } })).status, 403);
+
+    operator.send('library-add', { kind: 'scene', id: scene.id, afterId: demo[0].id, revision: 3 });
+    const inserted = await operator.wait(message => message.libraryAdded);
+    const newState = (await operator.wait(message => message.state?.revision === 4)).state;
+    assert.equal(newState.library[1].id, inserted.libraryAdded.id);
+    assert.equal(newState.library[1].look.sceneId, scene.id);
+    const unchangedProgram = (await projection.wait(message => message.state?.revision === 4)).state;
+    assert.equal(unchangedProgram.take, 5);
+    assert.deepEqual(unchangedProgram.live, republished.state.live);
+    assert.equal(unchangedProgram.sceneSource, republished.state.sceneSource);
+
+    rmSync(path.join(uploads, 'abertura.mp4'));
+    operator.send('library-add', { kind: 'video', id: 'abertura.mp4', afterId: null, revision: 4 });
+    await operator.wait(message => typeof message.error === 'string' && /vídeo|mídia/i.test(message.error));
+    const savedLibrary = JSON.parse(readFileSync(path.join(temp, 'roteiro.json'), 'utf8'));
+    assert.equal(savedLibrary.length, newState.library.length);
+    assert.equal(savedLibrary[1].id, inserted.libraryAdded.id);
   } finally {
     for (const client of clients) client.terminate();
     await new Promise<void>(resolve => server.close(() => resolve()));

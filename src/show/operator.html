@@ -19,7 +19,10 @@
   <main class="workspace">
     <aside class="rundown" aria-labelledby="rundown-title">
       <div class="section-top"><h1 id="rundown-title">Roteiro</h1><button id="add" class="icon-button" title="Novo item" aria-label="Novo item">+</button></div>
-      <label class="sr-only" for="search">Buscar no roteiro</label><input type="search" id="search" placeholder="Buscar no roteiro…">
+      <div class="rundown-tools">
+        <label class="sr-only" for="search">Buscar no roteiro</label><input type="search" id="search" placeholder="Buscar no roteiro…">
+        <button id="library-open" type="button" aria-haspopup="dialog" aria-controls="library-dialog">Biblioteca</button>
+      </div>
       <div id="rundown" class="rundown-list"></div>
       <div class="rundown-foot"><button id="backup">Preparar pacote</button><button id="restore">Importar</button><input id="import-file" type="file" accept=".json,.cpro,.zip,application/json,application/zip" hidden></div>
     </aside>

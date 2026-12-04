@@ -9,6 +9,7 @@ import { openProjection, screenControls } from './screens.js';
 import { createStudio } from './studio.js';
 import { setupToolbox } from './toolbox.js';
 import { setupScenes } from './scenes.js';
+import { setupLibrary } from './library.js';
 
 const editor = element<HTMLDialogElement>('editor');
 const form = element<HTMLFormElement>('editor-form');
@@ -24,7 +25,7 @@ const midiDevice = element<HTMLSelectElement>('midi-device');
 const saveButton = element<HTMLButtonElement>('save');
 const modes = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 const steps = [...document.querySelectorAll<HTMLButtonElement>('[data-step]')];
-const buttons = ['add', 'pair', 'take', 'edit', 'clock', 'midi', 'backup', 'restore', 'screens'].map(element<HTMLButtonElement>);
+const buttons = ['add', 'pair', 'take', 'edit', 'clock', 'midi', 'backup', 'restore', 'screens', 'library-open'].map(element<HTMLButtonElement>);
 const drawPreview = composition(element('preview'), 'Selecione um slide');
 const drawLive = composition(element('live'), 'Aguardando apresentação');
 const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
@@ -49,8 +50,13 @@ let recoveryAnnounced = false;
 const sceneReturn = new URLSearchParams(location.search);
 let returning = sceneReturn.has('item') && sceneReturn.has('slide');
 let openScenesAfterSave = false;
+let insertedFromLibrary: string | null = null;
 
 const send = connect('operator', message => {
+  if (message.libraryAdded) {
+    insertedFromLibrary = message.libraryAdded.id;
+    libraryPanel.saved();
+  }
   if (message.saved) {
     saving = false;
     if (pendingSelection) selection = pendingSelection;
@@ -65,11 +71,17 @@ const send = connect('operator', message => {
     saveButton.disabled = false;
     if (element<HTMLDialogElement>('screens-dialog').open) screens.error(message.error);
     else if (editor.open) element('editor-error').textContent = message.error;
-    else if (!toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
+    else if (!libraryPanel.error(message.error) && !toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
   }
   if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
   if (message.state) {
     state = message.state;
+    const added = state.library.find(item => item.id === insertedFromLibrary);
+    if (added) {
+      insertedFromLibrary = null;
+      selection = { id: added.id, index: 0 };
+      search.value = '';
+    }
     if (returning) {
       returning = false;
       const item = state.library.find(entry => entry.id === sceneReturn.get('item'));
@@ -90,6 +102,10 @@ const send = connect('operator', message => {
       notice('O roteiro anterior foi recuperado. Confira o conteúdo antes de projetar.');
     }
     render();
+    if (added) {
+      element('rundown').querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(added.id)}"]`)?.focus();
+      notice('Item adicionado ao roteiro e selecionado na prévia.');
+    }
     if (openScenesAfterSave && !saving) {
       openScenesAfterSave = false;
       scenes.open();
@@ -125,6 +141,8 @@ const send = connect('operator', message => {
 const studio = createStudio(send, render, () => state.revision, () => scenes.open());
 const toolbox = setupToolbox(send, url => studio.useVideo(url));
 const scenes = setupScenes(studio.useScene, studio.save, studio.stash, render);
+const libraryPanel = setupLibrary(entry => send('library-add', { ...entry, afterId: selection?.id ?? null, revision: state.revision }));
+element('library-open').onclick = libraryPanel.open;
 void scenes.load();
 
 const screens = screenControls(() => state.screens, send, () => {
@@ -236,6 +254,7 @@ function render(replay = false): void {
   const changingScene = !!item && studio.hasDraft() && (preview?.look.background === 'cena' || item.look.background === 'cena');
   scenes.update(preview, selection, online, changingScene);
   toolbox.update(state, online);
+  libraryPanel.update(online, item?.title ?? null);
 
   for (const button of [...buttons, ...modes, ...steps]) button.disabled = !online;
   element<HTMLButtonElement>('take').disabled ||= !selection;

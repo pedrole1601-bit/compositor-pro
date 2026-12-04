@@ -12,6 +12,12 @@ Trate `409` como ação necessária do operador. Pode indicar saída visível, r
 
 O estado do perfil `operator` inclui `resume`, uma posição opcional para selecionar na prévia, e `recoveredLibrary`, que informa a leitura da cópia anterior. Selecionar na prévia é uma ação local de interface. Um `cue` explícito publica no telão. O estado de palco e o controle remoto seguem o roteiro ao vivo e recebem somente seu escopo de dados.
 
+## Biblioteca da Operação
+
+`GET /api/biblioteca` lista `{ entries }` em acesso local. Cada entrada traz `kind` (`scene` ou `video`), `id`, `title`, informações de origem em `detail` quando aplicável e `url` para vídeo. O Editor e a Operação compartilham as cenas nomeadas e as mídias locais já existentes.
+
+O comando WebSocket `library-add` recebe `{ kind, id, afterId, revision }`. Use `afterId: null` para inserir no fim. O servidor confere a revisão e a disponibilidade do recurso antes de salvar. Após confirmar com `{ libraryAdded: { id } }`, envia o roteiro atualizado. A saída ao vivo só muda com o próximo comando de apresentação.
+
 ## Portabilidade
 
 O `.cpro` é um ZIP. O `manifest.json` usa `schema: "compositor-pro-rundown"`, `version: 2`, `library` com o roteiro, `scenes` com somente as cenas vinculadas e `media` com entradas `{name, size, sha256}`. Os arquivos ficam em `media/<name>`. A versão 1 continua importável. O limite é de 2 GiB, com até 300 mídias e manifesto de até 1 MiB. A checagem identifica ausência e cabeçalho inválido. O ensaio no destino confirma a reprodução e o enquadramento físico.
