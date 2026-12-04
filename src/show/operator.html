@@ -22,6 +22,7 @@
       <div class="rundown-tools">
         <label class="sr-only" for="search">Buscar no roteiro</label><input type="search" id="search" placeholder="Buscar no roteiro…">
         <button id="library-open" type="button" aria-haspopup="dialog" aria-controls="library-dialog">Biblioteca</button>
+        <button id="quick-find-open" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">Buscar conteúdo <kbd>Ctrl+K</kbd></button>
       </div>
       <div id="rundown" class="rundown-list"></div>
       <button id="library-undo" class="library-undo" type="button" hidden>Desfazer inserção</button>
@@ -46,6 +47,8 @@
             <div class="segments" aria-label="Navegação ao vivo">
               <button data-step="-1" aria-label="Slide anterior" title="Anterior (←)">←</button><button data-step="1" aria-label="Próximo slide" title="Próximo (→)">→</button>
             </div>
+            <button id="live-backdrops-open" type="button" aria-haspopup="dialog">Fundos ao vivo</button>
+            <button id="output-lock" type="button" aria-pressed="false" title="Trava os comandos de projeção. Preto continua disponível.">Travar telão</button>
           </div>
         </section>
       </div>
@@ -54,6 +57,7 @@
         <button id="clock" title="Avança pelas batidas marcadas com o BPM do item">Iniciar BPM</button>
         <button id="midi" title="Receber o relógio de um dispositivo MIDI">Conectar MIDI</button>
         <button id="stage-message-open" type="button" aria-haspopup="dialog">Recado de palco</button>
+        <button id="auto-advance-open" type="button" aria-haspopup="dialog">Avanço automático</button>
         <label id="midi-field" hidden>Entrada <select id="midi-device"></select></label>
         <button id="resume-show" hidden>Último slide na prévia</button>
       </footer>
@@ -102,6 +106,20 @@
       </div>
     </aside>
   </main>
+
+  <dialog id="auto-advance-dialog" class="pair-dialog" aria-labelledby="auto-advance-title">
+    <form id="auto-advance-form">
+      <header class="dialog-head"><h2 id="auto-advance-title">Avanço automático</h2><button type="button" data-close="auto-advance-dialog" class="icon-button" aria-label="Fechar avanço automático">×</button></header>
+      <div class="pair-body">
+        <p id="auto-advance-item">Coloque um item com pelo menos dois slides no ar.</p>
+        <label>Segundos por slide <input id="auto-advance-seconds" type="number" min="2" max="180" step="1" value="8" required></label>
+        <label class="auto-advance-repeat"><input id="auto-advance-repeat" type="checkbox"> Repetir o item</label>
+        <p class="hint">Ao terminar, mantém o último slide. Avançar manualmente ou apagar o telão encerra o automático.</p>
+        <p id="auto-advance-status" role="status"></p>
+      </div>
+      <footer class="dialog-actions"><button id="auto-advance-start" type="submit" class="primary" disabled>Iniciar avanço</button></footer>
+    </form>
+  </dialog>
 
   <dialog id="editor">
     <form id="editor-form" class="editor-form">

@@ -13,6 +13,7 @@ export interface Message {
   libraryBlockSaved?: { id: string };
   libraryBlockDeleted?: { id: string };
   stageMessageSaved?: boolean;
+  backdropSaved?: boolean;
   error?: string;
 }
 

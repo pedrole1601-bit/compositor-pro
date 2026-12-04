@@ -1,5 +1,6 @@
 import './show.css';
 import './studio.css';
+import './quick-find.css';
 import { defaultLook, defaultScreens, kinds } from '../shared/show.js';
 import type { Cursor, ShowItem, ShowState, Slide } from '../shared/show.js';
 import { connect, element } from './connection.js';
@@ -11,6 +12,9 @@ import { setupToolbox } from './toolbox.js';
 import { setupScenes } from './scenes.js';
 import { setupLibrary } from './library.js';
 import { setupStageMessage } from './stage-message.js';
+import { setupLiveBackdrops } from './live-backdrops.js';
+import { setupQuickFind } from './quick-find.js';
+import { setupAutoAdvance } from './auto-advance.js';
 
 const editor = element<HTMLDialogElement>('editor');
 const form = element<HTMLFormElement>('editor-form');
@@ -23,6 +27,8 @@ const textFile = element<HTMLInputElement>('text-file');
 const midiButton = element<HTMLButtonElement>('midi');
 const clockButton = element<HTMLButtonElement>('clock');
 const stageMessageButton = element<HTMLButtonElement>('stage-message-open');
+const liveBackdropsButton = element<HTMLButtonElement>('live-backdrops-open');
+const outputLockButton = element<HTMLButtonElement>('output-lock');
 const undoButton = element<HTMLButtonElement>('library-undo');
 const midiDevice = element<HTMLSelectElement>('midi-device');
 const saveButton = element<HTMLButtonElement>('save');
@@ -65,6 +71,7 @@ const send = connect('operator', message => {
   if (message.libraryBlockSaved) libraryPanel.saved('library-block-save', message.libraryBlockSaved.id);
   if (message.libraryBlockDeleted) libraryPanel.saved('library-block-delete');
   if (message.stageMessageSaved) stageMessagePanel.saved();
+  if (message.backdropSaved) liveBackdropsPanel.saved();
   if (message.libraryUndone) {
     undoInsertion = null;
     undoPending = false;
@@ -86,7 +93,8 @@ const send = connect('operator', message => {
     saveButton.disabled = false;
     if (element<HTMLDialogElement>('screens-dialog').open) screens.error(message.error);
     else if (editor.open) element('editor-error').textContent = message.error;
-    else if (!libraryPanel.error(message.error) && !stageMessagePanel.error(message.error) && !toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
+    else if (!libraryPanel.error(message.error) && !stageMessagePanel.error(message.error) && !liveBackdropsPanel.error(message.error) &&
+      !autoAdvancePanel.error(message.error) && !toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
   }
   if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
   if (message.state) {
@@ -167,6 +175,16 @@ const libraryPanel = setupLibrary(send, title => confirm('Remover bloco da Bibli
 element('library-open').onclick = libraryPanel.open;
 const stageMessagePanel = setupStageMessage(send);
 stageMessageButton.onclick = stageMessagePanel.open;
+const liveBackdropsPanel = setupLiveBackdrops(send);
+liveBackdropsButton.onclick = liveBackdropsPanel.open;
+const autoAdvancePanel = setupAutoAdvance(send);
+element('auto-advance-open').addEventListener('click', () => autoAdvancePanel.update(state, online));
+outputLockButton.onclick = () => send('output-lock', { locked: !state.outputLocked });
+const quickFind = setupQuickFind(() => state.library, (id, index) => {
+  selectItem(id, index);
+  element('slides').querySelector<HTMLButtonElement>(`[data-index="${index}"]`)?.focus();
+});
+element('quick-find-open').onclick = quickFind.open;
 undoButton.onclick = () => {
   if (!undoInsertion || undoPending || !send('library-undo', { id: undoInsertion.id })) return;
   undoPending = true;
@@ -288,7 +306,7 @@ function render(replay = false): void {
   const preview = studio.show(item ?? null, online);
   drawPreview(preview, selection, 'text', previewTake);
   drawLive(state.item, state.live, state.display, state.take, true, state.sceneSource ?? null,
-    { silent: true, videoStartedAt: state.videoStartedAt });
+    { silent: true, videoStartedAt: state.videoStartedAt, liveBackdrop: state.liveBackdrop });
   const changingScene = !!item && studio.hasDraft() && (preview?.look.background === 'cena' || item.look.background === 'cena');
   scenes.update(preview, selection, online, changingScene);
   const pageDeck = item?.look.background === 'paginas';
@@ -297,6 +315,11 @@ function render(replay = false): void {
   toolbox.update(state, online);
   libraryPanel.update(online, { items: state.library, anchor: item ?? null, revision: state.revision });
   stageMessagePanel.update(online, state.screens, state.stageMessage ?? null);
+  liveBackdropsPanel.update(online, state);
+  autoAdvancePanel.update(state, online);
+  liveBackdropsButton.toggleAttribute('data-active', !!state.liveBackdrop);
+  const backdropLabel = state.liveBackdrop ? 'Fundos ao vivo · ativo' : 'Fundos ao vivo';
+  if (liveBackdropsButton.textContent !== backdropLabel) liveBackdropsButton.textContent = backdropLabel;
   const messageLabel = state.stageMessage ? 'Recado de palco · ativo' : 'Recado de palco';
   if (stageMessageButton.textContent !== messageLabel) stageMessageButton.textContent = messageLabel;
   if (undoInsertion?.revision !== state.revision) undoInsertion = null;
@@ -304,10 +327,18 @@ function render(replay = false): void {
   undoButton.disabled = undoPending;
 
   for (const button of [...buttons, ...modes, ...steps]) button.disabled = !online;
-  element<HTMLButtonElement>('take').disabled ||= !selection;
+  const locked = !!state.outputLocked;
+  outputLockButton.setAttribute('aria-pressed', String(locked));
+  outputLockButton.disabled = !online;
+  const lockLabel = locked ? 'Destravar telão' : 'Travar telão';
+  if (outputLockButton.textContent !== lockLabel) outputLockButton.textContent = lockLabel;
+  if (locked) {
+    for (const control of [...steps, ...modes.filter(mode => mode.dataset.mode !== 'black')]) control.disabled = true;
+  }
+  element<HTMLButtonElement>('take').disabled ||= !selection || locked;
   element<HTMLButtonElement>('edit').disabled ||= !selection;
   element('edit').textContent = item?.kind === 'cena' ? 'Editar item' : 'Editar texto';
-  clockButton.disabled ||= !state.item;
+  clockButton.disabled ||= !state.item || locked;
   element('resume-show').hidden = !online || !state.resume || (state.resume.id === selection?.id && state.resume.index === selection.index);
   if (state.transport?.source === 'clock') clockButton.textContent = 'Parar BPM';
   else clockButton.textContent = 'Iniciar BPM';
@@ -572,6 +603,7 @@ element('copy-remote').onclick = () => void copy('remote');
 element('copy-stage').onclick = () => void copy('stage');
 
 function receiveMidi(event: MIDIMessageEvent) {
+  if (state.outputLocked) return;
   switch (event.data?.[0]) {
     case 0xfa: ticks = 0; send('transport', { source: 'midi' }); break;
     case 0xfc: if (state.transport?.source === 'midi') send('transport', { source: null }); break;
@@ -624,10 +656,12 @@ document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || document.querySelector('dialog[open]')) return;
   const target = event.target as HTMLElement;
   const takeShortcut = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
-  if (takeShortcut) { event.preventDefault(); studio.take(selection); return; }
+  if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); quickFind.open(); return; }
+  if (takeShortcut) { event.preventDefault(); if (!state.outputLocked) studio.take(selection); return; }
   if (event.ctrlKey || event.metaKey) return;
   if (event.key === 'Escape') { event.preventDefault(); send('display', { mode: 'black' }); return; }
   if (target?.closest('input:not([type="range"]):not([type="color"]),textarea,select,[contenteditable]')) return;
+  if (state.outputLocked) return;
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     if (target?.closest('input')) return;
     event.preventDefault();

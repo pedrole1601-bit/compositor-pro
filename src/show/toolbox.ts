@@ -102,14 +102,15 @@ export function setupToolbox(send: (action: string, values?: object) => boolean,
     qrDownload.hidden = !png;
     if (png) qrDownload.href = png;
     const valid = item.type === 'qr' ? !!png : item.type === 'score' ? !!item.teamA && !!item.teamB : item.type === 'notice' ? !!(item.title || item.body) : true;
-    show.disabled = !online || waiting || !valid;
-    clear.disabled = !online || !active;
-    fastClear.disabled = !online;
+    const canPublish = online && !state?.outputLocked;
+    show.disabled = !canPublish || waiting || !valid;
+    clear.disabled = !canPublish || !active;
+    fastClear.disabled = !canPublish;
     run.disabled = !converterReady || conversion !== null;
     const showing = dialog.open && mode !== 'convert';
     base(showing ? state?.item ?? null : null, showing ? state?.live ?? null : null,
       showing && state?.display === 'text' ? 'text' : 'background', state?.take, true,
-      state?.sceneSource ?? null, { silent: true, videoStartedAt: state?.videoStartedAt });
+      state?.sceneSource ?? null, { silent: true, videoStartedAt: state?.videoStartedAt, liveBackdrop: state?.liveBackdrop });
     const key = showing && valid ? JSON.stringify([item, png]) : '';
     if (key !== previewKey) {
       previewKey = key;
@@ -278,6 +279,7 @@ export function setupToolbox(send: (action: string, values?: object) => boolean,
       if (!overlay && active && mode !== 'convert') status.textContent = 'Sobreposição retirada.';
       active = overlay;
       fastClear.hidden = !overlay;
+      fastClear.disabled = !connected || !!next.outputLocked;
       liveView(overlay);
       if (dialog.open) refresh();
     },

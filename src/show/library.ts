@@ -26,8 +26,10 @@ export function setupLibrary(send: (command: Command, data: object) => boolean, 
           <button id="library-new-block" type="button">Salvar bloco do roteiro</button>
           <button id="library-upload" type="button">Importar vídeo</button>
           <button id="library-import-pdf" type="button">Importar PDF</button>
+          <button id="library-import-powerpoint" type="button" title="Importa os slides estáticos usando o LibreOffice local">Importar PowerPoint</button>
           <input id="library-upload-file" type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden>
           <input id="library-pdf-file" type="file" accept="application/pdf,.pdf" hidden>
+          <input id="library-powerpoint-file" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
         </div>
       </section>
       <div class="library-content">
@@ -73,6 +75,8 @@ export function setupLibrary(send: (command: Command, data: object) => boolean, 
   const file = document.querySelector<HTMLInputElement>('#library-upload-file')!;
   const pdfButton = document.querySelector<HTMLButtonElement>('#library-import-pdf')!;
   const pdfFile = document.querySelector<HTMLInputElement>('#library-pdf-file')!;
+  const powerpointButton = document.querySelector<HTMLButtonElement>('#library-import-powerpoint')!;
+  const powerpointFile = document.querySelector<HTMLInputElement>('#library-powerpoint-file')!;
   const cancelPdf = document.querySelector<HTMLButtonElement>('#library-cancel-pdf')!;
   const blockVisual = document.getElementById('library-block-visual')!;
   const blockComposition = document.getElementById('library-block-composition')!;
@@ -150,6 +154,7 @@ export function setupLibrary(send: (command: Command, data: object) => boolean, 
     deleteBlock.disabled = !online || !!pending;
     upload.disabled = !online || uploading || !!pending || loading;
     pdfButton.disabled = upload.disabled;
+    powerpointButton.disabled = upload.disabled;
     cancelPdf.hidden = !pdfImport || pdfSaving;
     blockForm.enable(online && !pending && blockForm.revision === context.revision);
   }
@@ -180,7 +185,7 @@ export function setupLibrary(send: (command: Command, data: object) => boolean, 
       button.setAttribute('aria-pressed', String(selected === entry));
       const title = document.createElement('strong'); title.textContent = entry.title;
       const meta = document.createElement('small');
-      const kind = entry.kind === 'block' ? (entry.format === 'pdf' ? 'PDF' : entry.preset ? 'Modelo pronto' : 'Bloco salvo') : entry.kind === 'scene' ? 'Cena' : 'Vídeo';
+      const kind = entry.kind === 'block' ? (entry.format === 'pdf' ? 'Apresentação' : entry.preset ? 'Modelo pronto' : 'Bloco salvo') : entry.kind === 'scene' ? 'Cena' : 'Vídeo';
       meta.textContent = entry.detail ? `${kind} · ${entry.detail}` : kind;
       button.append(title, meta);
       button.onclick = () => {
@@ -342,6 +347,7 @@ export function setupLibrary(send: (command: Command, data: object) => boolean, 
   };
   upload.onclick = () => file.click();
   pdfButton.onclick = () => pdfFile.click();
+  powerpointButton.onclick = () => powerpointFile.click();
   cancelPdf.onclick = () => { if (!pdfSaving) pdfImport?.abort(); };
   file.onchange = async () => {
     const media = file.files?.[0];
@@ -361,18 +367,20 @@ export function setupLibrary(send: (command: Command, data: object) => boolean, 
       if (dialog.open) setStatus(error instanceof Error ? error.message : 'Falha ao importar o vídeo.', true);
     } finally { uploading = false; refreshActions(); }
   };
-  pdfFile.onchange = async () => {
-    const input = pdfFile.files?.[0];
-    pdfFile.value = '';
+  async function uploadPresentation(field: HTMLInputElement, powerpoint = false) {
+    const input = field.files?.[0];
+    field.value = '';
     if (!input || uploading) return;
     const controller = new AbortController();
     pdfImport = controller;
     uploading = true;
     refreshActions();
-    setStatus('Abrindo o PDF local…');
+    const kind = powerpoint ? 'PowerPoint' : 'PDF';
+    setStatus(powerpoint ? 'Convertendo os slides com o LibreOffice local…' : 'Abrindo o PDF local…');
     try {
-      const { importPdf } = await import('./pdf-import.js');
-      const { id, pages } = await importPdf(input, (message, saving = false) => {
+      const { importPdf, powerpointAsPdf } = await import('./pdf-import.js');
+      const document = powerpoint ? await powerpointAsPdf(input, controller.signal) : input;
+      const { id, pages } = await importPdf(document, (message, saving = false) => {
         pdfSaving = saving;
         setStatus(message);
         refreshActions();
@@ -381,18 +389,20 @@ export function setupLibrary(send: (command: Command, data: object) => boolean, 
       search.value = '';
       selectFilter('block');
       await load({ kind: 'block', id });
-      setStatus(`PDF importado. ${pages === 1 ? '1 página disponível' : `${pages} páginas disponíveis`} para inserir no roteiro.`);
+      setStatus(`${kind} importado. ${pages === 1 ? '1 página disponível' : `${pages} páginas disponíveis`} para inserir no roteiro.`);
     } catch (error) {
       if (!dialog.open) return;
       if (controller.signal.aborted) setStatus('Importação cancelada. Reabra a Biblioteca para conferir o catálogo.');
-      else setStatus(error instanceof Error ? error.message : 'Não foi possível importar o PDF.', true);
+      else setStatus(error instanceof Error ? error.message : 'Não foi possível importar a apresentação.', true);
     } finally {
       pdfImport = null;
       pdfSaving = false;
       uploading = false;
       refreshActions();
     }
-  };
+  }
+  pdfFile.onchange = () => void uploadPresentation(pdfFile);
+  powerpointFile.onchange = () => void uploadPresentation(powerpointFile, true);
   addButton.onclick = () => {
     if (addButton.disabled || !selected) return;
     run('library-add', { kind: selected.kind, id: selected.id, afterId: context.anchor?.id ?? null, revision: context.revision },

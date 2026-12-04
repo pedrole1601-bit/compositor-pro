@@ -1,0 +1,65 @@
+.live-backdrops { width: min(920px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); overflow: auto; }
+.live-backdrops-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 18px 13px; border-bottom: 1px solid var(--stroke); }
+.live-backdrops-head h2 { font-size: 19px; }
+.live-backdrops-active { display: flex; align-items: center; gap: 9px; min-height: 53px; padding: 9px 18px; border-bottom: 1px solid var(--stroke); background: var(--chrome); }
+.live-backdrops-active-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #85838a; }
+.live-backdrops-active:has(#live-backdrops-restore:not([hidden])) .live-backdrops-active-dot { background: var(--red); box-shadow: 0 0 10px color-mix(in srgb, var(--red) 60%, transparent); }
+.live-backdrops-active > div { display: grid; gap: 2px; min-width: 0; }
+.live-backdrops-active strong { font-size: 12px; }
+.live-backdrops-active small { color: var(--muted); font-size: 11px; }
+.live-backdrops-restore { min-height: 31px; margin-left: auto; padding: 5px 9px; font-size: 11px; }
+.live-backdrops-layout { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(250px, .92fr); gap: 16px; padding: 14px 18px 10px; }
+.live-backdrops-browser { display: flex; flex-direction: column; min-width: 0; }
+.live-backdrops-tabs { display: flex; gap: 5px; padding: 4px; border: 1px solid var(--stroke); border-radius: 8px; background: var(--chrome); }
+.live-backdrops-tabs button { min-height: 33px; flex: 1; padding: 5px 8px; border-color: transparent; background: transparent; color: var(--muted); font-size: 12px; }
+.live-backdrops-tabs button[aria-pressed='true'] { border-color: var(--stroke); background: var(--raised); color: var(--ink); }
+.live-backdrops-help { min-height: 34px; padding: 9px 1px 7px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.live-backdrops-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; max-height: 328px; padding: 2px 2px 6px; overflow: auto; overscroll-behavior: contain; }
+.live-backdrop-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px auto; align-items: stretch; justify-content: stretch; align-content: start; gap: 5px; min-width: 0; min-height: 74px; padding: 5px; overflow: hidden; border-color: var(--stroke); background: var(--chrome); text-align: left; white-space: normal; }
+.live-backdrop-card[aria-selected='true'] { border-color: var(--accent); background: var(--selected); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent); }
+.live-backdrop-swatch { display: block; min-width: 0; border-radius: 4px; background: var(--art, linear-gradient(135deg, #252339, #101522)); }
+.live-backdrop-card.is-video .live-backdrop-swatch { display: grid; place-items: center; background: linear-gradient(135deg, #302939, #17171e); }
+.live-backdrop-card.is-video .live-backdrop-swatch::after { content: '▶'; display: grid; place-items: center; width: 25px; height: 25px; padding-left: 2px; border: 1px solid #ffffff70; border-radius: 50%; color: #fff; background: #08080a7a; font-size: 10px; }
+.live-backdrop-label { min-width: 0; overflow: hidden; color: var(--ink); font-size: 10.5px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.live-backdrops-empty { padding: 26px 12px; color: var(--muted); font-size: 12px; text-align: center; }
+.live-backdrops-preview-panel { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.live-backdrops-preview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 9px; min-width: 0; padding: 3px 1px; }
+.live-backdrops-preview-heading strong { font-size: 12px; }
+.live-backdrops-preview-heading span { min-width: 0; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.live-backdrops-monitor { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--stroke); border-radius: 7px; background: #050507; }
+.live-backdrops-monitor > .composition { position: absolute; inset: 0; }
+.live-backdrops-adjustments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 8px 10px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--chrome); }
+.live-backdrops-adjustments label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 650; }
+.live-backdrops-adjustments output { color: var(--ink); font-size: 10px; font-variant-numeric: tabular-nums; }
+.live-backdrops-adjustments input[type='range'] { grid-column: 1 / -1; width: 100%; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
+.live-backdrops-status { min-height: 1.5rem; padding: 2px 18px 8px; color: var(--muted); font-size: 12px; }
+.live-backdrops-status:empty { min-height: 0; padding-bottom: 0; }
+.live-backdrops-status[data-tone='success'] { color: #a4dabc; }
+.live-backdrops-status[data-tone='error'] { color: var(--red); }
+.live-backdrops-actions { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 10px 18px 14px; border-top: 1px solid var(--stroke); background: var(--surface); box-shadow: 0 -8px 14px #1b1b21; }
+.live-backdrops-guidance { flex: 1 1 230px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.live-backdrops-actions button { min-height: 34px; padding-inline: 10px; font-size: 12px; }
+
+@media (max-width: 680px) {
+  .live-backdrops { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 10px; }
+  .live-backdrops-layout { grid-template-columns: minmax(0, 1fr); gap: 11px; padding: 11px 12px 7px; }
+  .live-backdrops-head { padding-inline: 13px; }
+  .live-backdrops-active { flex-wrap: wrap; padding-inline: 13px; }
+  .live-backdrops-restore { margin-left: auto; }
+  .live-backdrops-list { grid-template-columns: repeat(4, minmax(0, 1fr)); max-height: 196px; }
+  .live-backdrop-card { grid-template-rows: 38px auto; min-height: 62px; padding: 4px; }
+  .live-backdrops-help { min-height: 0; }
+  .live-backdrops-preview-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .live-backdrops-preview-heading { grid-column: 1 / -1; }
+  .live-backdrops-adjustments { grid-column: 1 / -1; }
+  .live-backdrops-status { padding-inline: 13px; }
+  .live-backdrops-actions { padding: 9px 12px 12px; }
+  .live-backdrops-guidance { flex-basis: 100%; }
+}
+
+@media (max-width: 390px) {
+  .live-backdrops-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .live-backdrops-preview-panel { grid-template-columns: minmax(0, 1fr); }
+  .live-backdrops-preview-heading { grid-column: auto; }
+  .live-backdrops-actions button { flex: 1; }
+}

@@ -7,7 +7,7 @@ import type { Express } from 'express';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 import { adjacent, defaultLook, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
-import type { Cursor, Look, ScreenSettings, ShowItem, ShowState, StageMessage, Transport } from '../shared/show.js';
+import type { AutoAdvance, Cursor, Generated, LiveBackdrop, Look, ScreenSettings, ShowItem, ShowState, StageMessage, Transport } from '../shared/show.js';
 import { setupRundownRoutes } from './rundown-http.js';
 import { commitEventImport } from './event-transaction.js';
 import { buildOverlay, setupQRTool } from './onair.js';
@@ -16,6 +16,7 @@ import { setupMediaConverter } from './media-converter.js';
 import { getPageImageName, inspectMedia } from './rundown-package.js';
 import { createLibraryBlocks } from './library-blocks.js';
 import { setupPdfSlides } from './pdf-slides.js';
+import { setupPowerpoint } from './powerpoint.js';
 import type { Resolution, Scene } from '../shared/types.js';
 
 export function isLocal(req: IncomingMessage): boolean {
@@ -100,6 +101,7 @@ function parseScreens(value: ScreenSettings): ScreenSettings {
 type Role = 'operator' | 'projection' | 'mirror' | 'remote' | 'stage';
 type Display = ShowState['display'];
 const libraryVideo = /^[\w.-]{1,220}\.(?:mp4|webm)$/i;
+const outputCommands = new Set(['cue', 'step', 'toggle-text', 'transport', 'pulse', 'overlay-show', 'overlay-clear', 'backdrop-show', 'backdrop-clear', 'auto-start']);
 
 function videoTitle(file: string, library: ShowItem[]): string {
   const inRundown = library.find(item => item.look.background === 'video' && item.look.video === `/uploads/${file}`);
@@ -186,6 +188,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   let keys: { remote: string; stage: string } | null = null;
   let overlay: OnAirOverlay | null = null;
   let stageMessage: StageMessage | null = null;
+  let liveBackdrop: LiveBackdrop | null = null;
+  let outputLocked = false;
+  let autoAdvance: AutoAdvance | null = null;
   let overlayEpoch = 0;
   let overlayTimer: ReturnType<typeof setTimeout> | undefined;
   let resume: ({ cursor: Cursor; text: string }) | null = null;
@@ -265,6 +270,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     }
   });
   setupPdfSlides(app, dataPath, isLocal, blockCatalog.saveDeck);
+  setupPowerpoint(app, dataPath, isLocal);
   app.get('/api/compositor/scene-program/:version', (req, res) => {
     if (!isLocal(req) || !sceneProgram || req.params.version !== sceneProgram.version) return res.sendStatus(404);
     const { scene, resolution, startedAt } = sceneProgram;
@@ -323,6 +329,8 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
   }
 
   function setLiveItem(item: ShowItem | null): void {
+    autoAdvance = null;
+    if (!item || item.kind === 'cena') liveBackdrop = null;
     const look = item?.look;
     const previous = liveItem?.look;
     if (look?.background !== 'video') videoStartedAt = null;
@@ -373,7 +381,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
       screens: { ...screens, stages: role === 'operator' ? screens.stages : role === 'stage' ? screens.stages.filter(stage => stage.id === profile) : [] },
       next: following && followingItem ? { title: followingItem.title, slide: followingItem.slides[following.index] } : null,
       ...(role === 'operator' ? { recoveredLibrary, resume: !live && resume && itemAt(resume.cursor)?.slides[resume.cursor.index]?.text === resume.text ? resume.cursor : null } : {}),
-      ...(role === 'operator' || role === 'projection' || role === 'mirror' ? { overlay } : {}),
+      ...(role === 'operator' || role === 'projection' || role === 'mirror' ? { overlay, liveBackdrop } : {}),
+      ...(role === 'stage' ? {} : { outputLocked }),
+      ...(role === 'operator' ? { autoAdvance } : {}),
       ...(role === 'operator' ? { stageMessage } : role === 'stage' ? {
         stageMessage: screens.stages.some(stage => stage.id === profile) &&
           (stageMessage?.target === null || stageMessage?.target === profile) ? stageMessage : null,
@@ -393,7 +403,11 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
 
   function setDisplay(mode: Display): void {
     display = mode;
-    if (mode === 'black') clearOverlay();
+    if (mode === 'black') {
+      clearOverlay();
+      liveBackdrop = null;
+      autoAdvance = null;
+    }
   }
 
   function rememberCue(): void {
@@ -426,7 +440,23 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
 
   const timer = setInterval(() => {
     const item = liveItem;
-    if (transport?.source === 'clock' && item && seek(1 + (Date.now() - transport.startedAt) * item.bpm / 60000)) publish();
+    const now = Date.now();
+    if (autoAdvance && item && live && now >= autoAdvance.nextAt) {
+      const index = live.index + 1 < item.slides.length ? live.index + 1 : autoAdvance.repeat ? 0 : -1;
+      if (index === -1) autoAdvance = null;
+      else {
+        try {
+          verifyPage(item, index);
+          live = { id: live.id, index };
+          autoAdvance.nextAt = now + autoAdvance.seconds * 1000;
+          rememberCue();
+        } catch (error) {
+          autoAdvance = null;
+          for (const [client, access] of sockets) if (access.role === 'operator') send(client, { error: error instanceof Error ? error.message : 'O avanço automático foi encerrado.' });
+        }
+      }
+      publish();
+    } else if (transport?.source === 'clock' && item && seek(1 + (now - transport.startedAt) * item.bpm / 60000)) publish();
   }, 40);
   timer.unref();
   const heartbeat = setInterval(() => {
@@ -472,10 +502,14 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
         }
         if (role === 'projection') {
           if (msg.action === 'display' && msg.mode === 'black') { setDisplay('black'); publish(); }
-          if (msg.action === 'toggle-text' && toggleText()) publish();
+          if (!outputLocked && msg.action === 'toggle-text' && toggleText()) publish();
           return;
         }
         if (role !== 'operator' && role !== 'remote') return;
+        if (outputLocked && (outputCommands.has(msg.action) || msg.action === 'display' && msg.mode !== 'black')) {
+          if (role === 'operator' && msg.action !== 'pulse') throw new Error('O telão está travado. Destrave para mudar a saída.');
+          return;
+        }
         switch (msg.action) {
           case 'step': {
             if (msg.step !== -1 && msg.step !== 1) return;
@@ -491,6 +525,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
             live = next;
             rememberCue();
             transport = null;
+            autoAdvance = null;
             break;
           }
           case 'display':
@@ -503,6 +538,24 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
           default:
             if (role !== 'operator') return;
             switch (msg.action) {
+              case 'output-lock':
+                if (typeof msg.locked !== 'boolean' || msg.locked === outputLocked) return;
+                outputLocked = msg.locked;
+                if (outputLocked) {
+                  transport = null;
+                  autoAdvance = null;
+                  overlayEpoch += 1;
+                }
+                break;
+              case 'auto-start':
+                if (!live || !liveItem || liveItem.slides.length < 2 || display === 'black') throw new Error('Coloque um item com dois ou mais slides no ar para iniciar o avanço automático.');
+                if (!Number.isInteger(msg.seconds) || !inRange(msg.seconds, 2, 180) || typeof msg.repeat !== 'boolean') throw new Error('Use de 2 a 180 segundos por slide.');
+                transport = null;
+                autoAdvance = { seconds: msg.seconds, repeat: msg.repeat, nextAt: Date.now() + msg.seconds * 1000 };
+                break;
+              case 'auto-stop':
+                autoAdvance = null;
+                break;
               case 'overlay-show': {
                 const request = ++overlayEpoch;
                 const candidate = await buildOverlay(msg.overlay);
@@ -521,6 +574,40 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
               }
               case 'overlay-clear':
                 clearOverlay();
+                break;
+              case 'backdrop-show': {
+                if (!liveItem || liveItem.kind === 'cena' || display === 'black') {
+                  throw new Error('Coloque uma letra, passagem ou aviso no ar para trocar o fundo ao vivo.');
+                }
+                const id = typeof msg.id === 'string' ? msg.id : '';
+                const shade = msg.shade ?? defaultLook.shade;
+                const speed = msg.speed ?? defaultLook.speed;
+                if (!inRange(shade, 0, 85) || !inRange(speed, 0.25, 3)) throw new Error('Confira o escurecimento e a velocidade do fundo.');
+                const frameLook = { ...defaultLook, shade, speed };
+                let candidate: LiveBackdrop;
+                const now = Date.now();
+                const previous = liveBackdrop;
+                const startedAt = previous && previous.id === id && previous.kind === msg.kind
+                  ? now - (now - previous.startedAt) * previous.look.speed / speed : now;
+                if (msg.kind === 'style' && Object.hasOwn(generated, id)) {
+                  const style = id as Generated;
+                  const { name: title, ...preset } = generated[style];
+                  candidate = { kind: 'style', id, title, startedAt, look: { ...frameLook, ...preset, background: style } };
+                } else if (msg.kind === 'video' && libraryVideo.test(id)) {
+                  const title = videoTitle(id, library);
+                  const look: Look = { ...frameLook, background: 'video', video: `/uploads/${id}` };
+                  if (inspectMedia([{ ...liveItem, look }], uploadsDir).missing.length) throw new Error('O vídeo escolhido está indisponível. O fundo atual continua no ar.');
+                  candidate = { kind: 'video', id, title, look, startedAt };
+                } else {
+                  throw new Error('Escolha um fundo gerado ou um vídeo MP4/WebM da Biblioteca.');
+                }
+                liveBackdrop = candidate;
+                send(client, { backdropSaved: true });
+                break;
+              }
+              case 'backdrop-clear':
+                liveBackdrop = null;
+                send(client, { backdropSaved: true });
                 break;
               case 'stage-message': {
                 const text = typeof msg.text === 'string' ? msg.text.trim() : '';
@@ -562,6 +649,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 break;
               }
               case 'save': {
+                if (outputLocked && display !== 'black' && live && Array.isArray(msg.library) && !msg.library.some((item: ShowItem) => item?.id === live?.id)) {
+                  throw new Error('O telão está travado. Destrave para remover o item em exibição.');
+                }
                 saveLibrary(msg.library, msg.revision);
                 if (live && !itemAt(live)) { live = transport = sceneProgram = null; setLiveItem(null); setDisplay('black'); }
                 send(client, { saved: true });
@@ -643,6 +733,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
               case 'screens': {
                 if (msg.screens?.revision !== screens.revision) throw new Error('As telas mudaram em outra janela. Reabra as configurações.');
                 const candidate = parseScreens(msg.screens);
+                if (outputLocked && candidate.projection.fit !== screens.projection.fit) throw new Error('Destrave o telão para trocar o enquadramento.');
                 const saved = { projection: candidate.projection, stages: candidate.stages, revision: screens.revision + 1 };
                 store(screenFile, saved);
                 screens = saved;
@@ -661,7 +752,10 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                   throw new Error('Coloque um item no ar e marque as batidas dos blocos.');
                 }
                 transport = msg.source ? { source: msg.source, startedAt: Date.now(), beat: 1 } : null;
-                if (transport) seek(1);
+                if (transport) {
+                  autoAdvance = null;
+                  seek(1);
+                }
                 break;
               }
               case 'pulse':
@@ -732,7 +826,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
         return false;
       };
       const usesMedia = (item: ShowItem) => item.look.video.toLowerCase() === url || item.slides.some(slide => slide.image?.toLowerCase() === url);
-      return library.some(usesMedia) || !!(liveItem && usesMedia(liveItem)) ||
+      return library.some(usesMedia) || !!(liveItem && usesMedia(liveItem)) || liveBackdrop?.look.video.toLowerCase() === url ||
         (() => { try { return blockCatalog.list().some(block => block.items.some(usesMedia)); } catch { return true; } })() ||
         (sceneCatalog?.list().some(scene => used(scene)) ?? false) || !!(sceneProgram && used(sceneProgram.scene));
     },

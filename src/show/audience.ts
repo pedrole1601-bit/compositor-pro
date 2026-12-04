@@ -16,7 +16,7 @@ if (role === 'projection' || role === 'mirror') {
     if (state) {
       document.body.dataset.fit = state.screens.projection.fit;
       render(state.item, state.live, state.display, state.take, !resync, state.sceneSource ?? null,
-        { silent: role === 'mirror', excludeTelao: role === 'mirror', videoStartedAt: state.videoStartedAt });
+        { silent: role === 'mirror', excludeTelao: role === 'mirror', videoStartedAt: state.videoStartedAt, liveBackdrop: state.liveBackdrop });
       showOverlay(state.display === 'black' ? null : state.overlay);
       resync = false;
     }
@@ -67,8 +67,10 @@ if (role === 'projection' || role === 'mirror') {
       showStageMessage(state.stageMessage, profile.id);
     }
     controls.forEach(button => {
+      button.disabled = !!state.outputLocked && button.dataset.mode !== 'black';
       if (button.dataset.mode) button.setAttribute('aria-pressed', String(button.dataset.mode === state.display));
     });
+    if (role === 'remote') element('connection').textContent = state.outputLocked ? 'Conectado · Telão travado' : 'Conectado';
   }, (online, invalid) => {
     element('connection').textContent = online ? 'Conectado' : invalid ? 'Abra um novo link no painel' : 'Reconectando';
     controls.forEach(button => { button.disabled = !online; });

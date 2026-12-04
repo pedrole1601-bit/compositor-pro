@@ -325,6 +325,45 @@ test('sincroniza projeção e dois retornos e restringe os comandos por função
     operator.send('library-undo', { id: lastAdded.id });
     await operator.wait(message => message.error?.includes('inserido do ar'));
     assert.equal(JSON.parse(readFileSync(path.join(temp, 'roteiro.json'), 'utf8')).length, newState.library.length + 2);
+
+    writeFileSync(path.join(uploads, 'abertura.mp4'), video);
+    operator.send('backdrop-show', { kind: 'style', id: 'bokeh' });
+    const withBackdrop = (await projection.wait(message => message.state?.liveBackdrop?.id === 'bokeh')).state;
+    assert.equal(withBackdrop.live.id, lastAdded.id);
+    assert.notEqual(withBackdrop.item.look.background, 'bokeh');
+    assert.ok(stageA.messages.every(message => !message.state?.liveBackdrop));
+    operator.send('backdrop-show', { kind: 'video', id: 'abertura.mp4' });
+    const onVideo = (await projection.wait(message => message.state?.liveBackdrop?.kind === 'video')).state;
+    assert.equal(onVideo.take, withBackdrop.take);
+    assert.equal(onVideo.liveBackdrop.look.video, '/uploads/abertura.mp4');
+    operator.send('backdrop-show', { kind: 'video', id: 'somente-arquivo-ausente.mp4' });
+    await operator.wait(message => message.error?.includes('fundo atual continua'));
+
+    operator.send('output-lock', { locked: true });
+    const locked = (await projection.wait(message => message.state?.outputLocked)).state;
+    assert.equal(locked.liveBackdrop?.id, 'abertura.mp4');
+    assert.deepEqual(locked.live, onVideo.live);
+    operator.send('cue', { cursor: { id: demo[0].id, index: 0 } });
+    await operator.wait(message => message.error?.includes('Destrave para mudar a saída'));
+    operator.send('save', { library: undone.library, revision: 7 });
+    await operator.wait(message => message.error?.includes('remover o item em exibição'));
+    projection.send('display', { mode: 'black' });
+    const emergency = (await projection.wait(message => message.state?.display === 'black' && message.state?.outputLocked)).state;
+    assert.equal(emergency.liveBackdrop, null);
+    assert.deepEqual(emergency.live, locked.live);
+
+    operator.send('output-lock', { locked: false });
+    operator.send('cue', { cursor: { id: demo[0].id, index: 2 } });
+    await projection.wait(message => message.state?.take > locked.take && message.state.live?.id === demo[0].id);
+    operator.send('auto-start', { seconds: 2, repeat: true });
+    const auto = (await operator.wait(message => message.state?.autoAdvance?.repeat === true)).state;
+    assert.equal(auto.live.index, 2);
+    const repeat = (await operator.wait(message => message.state?.autoAdvance?.repeat && message.state.live.index === 0)).state;
+    assert.equal(repeat.take, auto.take);
+    operator.send('step', { step: 1 });
+    const manual = (await operator.wait(message => message.state?.take === auto.take && message.state.live?.index === 1 &&
+      message.state.autoAdvance === null)).state;
+    assert.equal(manual.live.id, demo[0].id);
   } finally {
     for (const client of clients) client.terminate();
     await new Promise<void>(resolve => server.close(() => resolve()));

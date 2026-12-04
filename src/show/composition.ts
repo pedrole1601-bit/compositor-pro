@@ -1,4 +1,4 @@
-import type { Cursor, ShowItem, ShowState } from '../shared/show.js';
+import type { Cursor, LiveBackdrop, ShowItem, ShowState } from '../shared/show.js';
 import { generated } from '../shared/show.js';
 import { generatedBackground } from './background.js';
 import { alignVideo } from './media-time.js';
@@ -50,8 +50,9 @@ export function composition(root: HTMLElement, placeholder = '') {
   observer.observe(text);
 
   const render = (item: ShowItem | null, cursor: Cursor | null, display: ShowState['display'], take = 0, animate = true,
-    sceneSource?: string | null, options: { silent?: boolean; excludeTelao?: boolean; videoStartedAt?: number | null } = {}) => {
-    const look = item?.look;
+    sceneSource?: string | null, options: { silent?: boolean; excludeTelao?: boolean; videoStartedAt?: number | null; liveBackdrop?: LiveBackdrop | null } = {}) => {
+    const textLook = item?.look;
+    const look = options.liveBackdrop?.look ?? textLook;
     const slide = cursor && item?.slides[cursor.index];
     const procedural = look && Object.hasOwn(generated, look.background);
     const pageImageUrl = display !== 'black' && item?.kind === 'cena' && look?.background === 'paginas' &&
@@ -64,7 +65,7 @@ export function composition(root: HTMLElement, placeholder = '') {
     }
     const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background === 'cena' ? scene :
       look?.background === 'paginas' ? pageImageUrl : look?.background;
-    videoStartedAt = options.videoStartedAt;
+    videoStartedAt = options.liveBackdrop?.startedAt ?? options.videoStartedAt;
     if ((media ?? '') !== mediaKey) {
       mediaKey = media ?? '';
       generator?.pause();
@@ -101,28 +102,30 @@ export function composition(root: HTMLElement, placeholder = '') {
       root.style.setProperty('--tint', look.color);
       root.style.setProperty('--period', `${22 / look.speed}s`);
       root.style.setProperty('--shade', `${look.shade / 100}`);
-      root.style.setProperty('--reveal', `${look.duration}ms`);
-      scale = look.size / 100;
       if (video) {
         video.playbackRate = look.speed;
         alignVideo(video, videoStartedAt);
       }
       if (procedural) generator?.update(look, display !== 'black');
     }
+    if (textLook) {
+      root.style.setProperty('--reveal', `${textLook.duration}ms`);
+      scale = textLook.size / 100;
+    }
     root.toggleAttribute('data-black', display === 'black' && (!!item || !placeholder));
     status.hidden = !!item || !placeholder;
     const visible = !!item && !!slide && !!slide.text && display === 'text';
     const slideId = visible ? JSON.stringify([cursor, slide.text, item.id]) : '';
     const slideChanged = !!slideId && !!previousSlide && slideId !== previousSlide;
-    const transitionDuration = look?.duration ?? 740;
+    const transitionDuration = textLook?.duration ?? 740;
     const now = performance.now();
-    const crossfade = look?.effect === 'crossfade';
+    const crossfade = textLook?.effect === 'crossfade';
     const motionAllowed = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     const mayCrossfade = crossfade && motionAllowed && slideChanged && visible &&
       now - previousChangeAt >= transitionDuration * 0.65;
     if (!visible) clearOutgoing();
     text.hidden = !visible;
-    const identity = visible ? JSON.stringify([cursor, slide.text, item.kind, item.reference, look!.effect, look!.duration, look!.stagger, take]) : '';
+    const identity = visible ? JSON.stringify([cursor, slide.text, item.kind, item.reference, textLook!.effect, textLook!.duration, textLook!.stagger, take]) : '';
     if (identity !== textKey) {
       const outgoingText = mayCrossfade && !text.hidden ? text.cloneNode(true) as HTMLElement : null;
       clearOutgoing();
@@ -133,7 +136,7 @@ export function composition(root: HTMLElement, placeholder = '') {
         slide.text.split('\n').forEach((line, i) => {
           const row = document.createElement('span');
           row.className = 'line';
-          row.style.setProperty('--delay', `${Math.min(i, 9) * (look!.stagger ?? 75)}ms`);
+          row.style.setProperty('--delay', `${Math.min(i, 9) * (textLook!.stagger ?? 75)}ms`);
           row.textContent = line;
           words.append(row);
         });
@@ -142,7 +145,7 @@ export function composition(root: HTMLElement, placeholder = '') {
         text.className = 'projected-text';
         if (item.kind === 'passagem') text.classList.add('passage');
         fit();
-        text.classList.add(look!.effect);
+        text.classList.add(textLook!.effect);
         if (crossfade && motionAllowed && (!slideChanged || mayCrossfade)) {
           text.classList.add('crossfade-in');
           text.style.setProperty('--crossfade-duration', `${transitionDuration}ms`);

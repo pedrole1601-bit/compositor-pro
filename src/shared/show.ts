@@ -58,6 +58,8 @@ export interface ShowItem {
 export interface Cursor { id: string; index: number }
 export interface Transport { source: 'clock' | 'midi'; startedAt: number; beat: number }
 export interface StageMessage { text: string; target: string | null }
+export interface LiveBackdrop { kind: 'style' | 'video'; id: string; title: string; look: Look; startedAt: number }
+export interface AutoAdvance { seconds: number; repeat: boolean; nextAt: number }
 export interface ProjectionSettings { monitor: string; fullscreen: boolean; fit: 'letterbox' | 'fill' }
 export interface StageScreen {
   id: string;
@@ -93,6 +95,9 @@ export interface ShowState {
   sceneSource?: string | null;
   videoStartedAt?: number | null;
   stageMessage?: StageMessage | null;
+  liveBackdrop?: LiveBackdrop | null;
+  outputLocked?: boolean;
+  autoAdvance?: AutoAdvance | null;
 }
 
 export const defaultLook: Look = {

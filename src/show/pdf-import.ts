@@ -6,6 +6,21 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 const assets = import.meta.env.DEV ? '/node_modules/pdfjs-dist/' : '/assets/pdf/';
 const megabyte = 1024 ** 2;
 
+export async function powerpointAsPdf(file: File, signal: AbortSignal): Promise<File> {
+  if (!/\.pptx$/i.test(file.name) || file.size > 80 * megabyte) throw new Error('Escolha um arquivo .pptx de até 80 MB.');
+  const body = new FormData();
+  body.append('file', file);
+  const response = await fetch('/api/biblioteca/powerpoint', {
+    method: 'POST', body, signal, headers: { 'x-compositor-tool': 'powerpoint' },
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error ?? 'Não foi possível converter o PowerPoint. Experimente exportar para PDF.');
+  }
+  const pdf = await response.blob();
+  return new File([pdf], file.name.replace(/\.pptx$/i, '.pdf'), { type: 'application/pdf' });
+}
+
 export async function importPdf(file: File, progress: (message: string, saving?: boolean) => void, signal: AbortSignal): Promise<{ id: string; pages: number }> {
   if (!/\.pdf$/i.test(file.name) || file.size > 80 * megabyte) throw new Error('Escolha um PDF de até 80 MB.');
   const bytes = new Uint8Array(await file.arrayBuffer());
