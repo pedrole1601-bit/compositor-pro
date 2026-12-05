@@ -15,6 +15,10 @@ export const generated = {
   feixes: { name: 'Feixes de luz', color: '#f0c77a', accentColor: '#d5e6ff', seed: 117 },
   bokeh: { name: 'Bokeh dourado', color: '#da9b61', accentColor: '#7160ae', seed: 198 },
   pelicula: { name: 'Luz anamórfica', color: '#4d88b4', accentColor: '#db946f', seed: 314 },
+  seda: { name: 'Seda líquida', color: '#7357cc', accentColor: '#304fae', seed: 367 },
+  vitral: { name: 'Vitral prismático', color: '#54b6d7', accentColor: '#865aea', seed: 425 },
+  eclipse: { name: 'Eclipse âmbar', color: '#e3a753', accentColor: '#b64a45', seed: 482 },
+  constelacao: { name: 'Constelação', color: '#409d9c', accentColor: '#7b8ae4', seed: 553 },
 };
 export const sources = { video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto', paginas: 'Páginas importadas' };
 export type Generated = keyof typeof generated;
@@ -42,6 +46,8 @@ export interface Look {
   accentColor?: string;
   vignette?: number;
   grain?: number;
+  patternScale?: number;
+  patternAngle?: number;
   sceneId?: string;
 }
 

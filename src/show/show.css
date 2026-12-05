@@ -172,6 +172,18 @@ dialog::backdrop { background: #05050ac7; }
 .field.pelicula { background: radial-gradient(ellipse at 25% 45%, #172735, transparent 60%), #090d15; }
 .field.pelicula::before { background: radial-gradient(ellipse at 32% 47%, var(--tint), transparent 24%), radial-gradient(ellipse at 30% 47%, color-mix(in srgb, var(--tint) 55%, #ddebff), transparent 1.8%); opacity: .65; }
 .field.pelicula::after { background: radial-gradient(ellipse 40% 1.2% at 34% 47%, #bed9e9, transparent 100%), radial-gradient(ellipse at 76% 58%, var(--accent-tint), transparent 18%); opacity: .34; }
+.field.seda { background: #101123; }
+.field.seda::before { inset: -48%; background: repeating-linear-gradient(154deg, transparent 0 14%, #b8297e 19%, #3345ae 26%, transparent 38%), radial-gradient(ellipse at 42% 63%, #71305e, transparent 60%); opacity: .74; }
+.field.seda::after { background: radial-gradient(ellipse at 66% 30%, #384fa5, transparent 38%), radial-gradient(ellipse at 31% 75%, #a32b76, transparent 47%); opacity: .42; }
+.field.vitral { background: #101925; }
+.field.vitral::before { inset: -45%; background: repeating-conic-gradient(from 28deg at 47% 54%, #17324f 0 12deg, #6586ab 13deg 14deg, #244a68 16deg 27deg, #182a41 29deg 38deg); opacity: .68; }
+.field.vitral::after { background: linear-gradient(142deg, transparent 48%, #92b4ca 49%, transparent 50%), radial-gradient(ellipse at 48% 54%, #47718a, transparent 62%); opacity: .28; }
+.field.eclipse { background: radial-gradient(circle at 53% 50%, #090910 0 17%, transparent 19%), radial-gradient(circle at 53% 50%, #e99745 20%, #74361f 29%, transparent 45%), #17131a; }
+.field.eclipse::before { background: radial-gradient(circle at 53% 50%, transparent 0 22%, #ffc06a 23%, #a94f28 25%, transparent 31%), radial-gradient(ellipse at 53% 55%, #6b3225, transparent 54%); opacity: .72; }
+.field.eclipse::after { background: radial-gradient(ellipse at 50% 53%, #d87a38, transparent 2%, transparent 46%); opacity: .3; }
+.field.constelacao { background: radial-gradient(ellipse at 48% 52%, #123940, transparent 65%), #0a171f; }
+.field.constelacao::before { background: radial-gradient(circle, #a4e5e4 0 1px, transparent 2px) 4px 3px / 47px 31px, radial-gradient(circle, #55a8ac 0 1px, transparent 2px) 19px 11px / 73px 51px; opacity: .7; }
+.field.constelacao::after { inset: -10%; background: repeating-linear-gradient(153deg, transparent 0 19%, #1a6670 19.3%, transparent 19.8% 35%); opacity: .26; }
 @keyframes drift { from { transform: translate3d(-8%, -5%, 0) rotate(-19deg) scale(1.02); } to { transform: translate3d(9%, 6%, 0) rotate(13deg) scale(1.2); } }
 .projected-text { position: absolute; z-index: 2; inset: 9% 8%; display: grid; align-content: center; justify-items: center; gap: .59em; text-align: center; font: 650 7cqh / 1.2 var(--ui-font); letter-spacing: -.026em; text-shadow: 0 .08em .42em #000c; overflow: hidden; }
 .projected-text.passage { font-family: Georgia, serif; font-weight: 400; letter-spacing: -.025em; line-height: 1.18; }

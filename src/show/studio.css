@@ -34,6 +34,10 @@
 :is(.style-card,.live-backdrop-card)[data-preset='feixes'] { --art: repeating-conic-gradient(from 18deg at 52% 112%, #111722 0deg 8deg, #455677 9deg 10deg, var(--swatch) 11deg 13deg, #191b26 15deg 23deg); }
 :is(.style-card,.live-backdrop-card)[data-preset='bokeh'] { --art: radial-gradient(circle at 22% 65%, var(--swatch), transparent 17%), radial-gradient(circle at 79% 41%, #c18b63, transparent 13%), radial-gradient(ellipse at 46% 100%, #624b83, transparent 64%), #141320; }
 :is(.style-card,.live-backdrop-card)[data-preset='pelicula'] { --art: radial-gradient(ellipse 60% 4% at 37% 47%, #bdd9ee, transparent 100%), radial-gradient(ellipse at 32% 47%, var(--swatch), transparent 47%), radial-gradient(ellipse at 87% 63%, #7e4e53, transparent 37%), #0d131c; }
+:is(.style-card,.live-backdrop-card)[data-preset='seda'] { --art: repeating-linear-gradient(154deg, transparent 0 13%, #c22b8b 18%, #2437a0 26%, transparent 39%), radial-gradient(ellipse at 45% 66%, #7b205f, transparent 58%), #111225; }
+:is(.style-card,.live-backdrop-card)[data-preset='vitral'] { --art: repeating-conic-gradient(from 28deg at 47% 54%, #17324f 0 12deg, #6586ab 13deg 14deg, #244a68 16deg 27deg, #182a41 29deg 38deg); }
+:is(.style-card,.live-backdrop-card)[data-preset='eclipse'] { --art: radial-gradient(circle at 53% 50%, #101019 0 17%, transparent 19%), radial-gradient(circle at 53% 50%, #ffb15d 21%, #9a4a24 27%, transparent 44%), #17131a; }
+:is(.style-card,.live-backdrop-card)[data-preset='constelacao'] { --art: radial-gradient(circle, #a4e5e4 0 1px, transparent 2px) 4px 3px / 23px 15px, linear-gradient(151deg, transparent 47%, #1a6c73 48%, transparent 49%), radial-gradient(ellipse at 48% 52%, #174a52, transparent 64%), #0c1921; }
 .effect-grid button { min-height: 39px; padding-inline: 6px; white-space: normal; font-size: 12px; }
 .palette-row { display: flex; align-items: center; gap: 8px; }
 .palette-row input[type='color'] { width: 42px; height: 31px; padding: 2px 4px; }

@@ -17,6 +17,7 @@ import { getPageImageName, inspectMedia } from './rundown-package.js';
 import { createLibraryBlocks } from './library-blocks.js';
 import { setupPdfSlides } from './pdf-slides.js';
 import { setupPowerpoint } from './powerpoint.js';
+import { parseBackgroundRecipe, setupBackgroundPresetRoutes, validStyleId } from './background-presets.js';
 import type { Resolution, Scene } from '../shared/types.js';
 
 export function isLocal(req: IncomingMessage): boolean {
@@ -71,6 +72,8 @@ function validateLook(look: Look): void {
       (look.accentColor !== undefined && (typeof look.accentColor !== 'string' || !/^#[\da-f]{6}$/i.test(look.accentColor))) ||
       (look.vignette !== undefined && !inRange(look.vignette, 0, 100)) ||
       (look.grain !== undefined && !inRange(look.grain, 0, 100)) ||
+      (look.patternScale !== undefined && !inRange(look.patternScale, 50, 200)) ||
+      (look.patternAngle !== undefined && !inRange(look.patternAngle, -180, 180)) ||
       (look.sceneId !== undefined && (typeof look.sceneId !== 'string' || !/^[\w-]{1,80}$/.test(look.sceneId))) ||
       typeof look.video !== 'string' || (look.video !== '' && !/^\/uploads\/[\w.-]{1,220}\.(mp4|webm)$/i.test(look.video)) ||
       (look.background === 'video' && !look.video)) {
@@ -145,6 +148,7 @@ function mergeEventScenes(library: ShowItem[], incoming: Scene[], existing: Scen
 }
 
 export function setupShow(app: Express, server: Server, publicPath: string, dataPath: string, port: number, sceneCatalog?: SceneCatalog) {
+  setupBackgroundPresetRoutes(app, dataPath, isLocal);
   const file = path.join(dataPath, 'roteiro.json');
   const screenFile = path.join(dataPath, 'telas.json');
   const cueFile = path.join(dataPath, 'retomada.json');
@@ -580,8 +584,11 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                   throw new Error('Coloque uma letra, passagem ou aviso no ar para trocar o fundo ao vivo.');
                 }
                 const id = typeof msg.id === 'string' ? msg.id : '';
-                const shade = msg.shade ?? defaultLook.shade;
-                const speed = msg.speed ?? defaultLook.speed;
+                const recipe = msg.kind === 'style' && msg.recipe !== undefined ? parseBackgroundRecipe(msg.recipe) : undefined;
+                if (recipe && recipe.background !== id) throw new Error('A receita precisa usar o estilo gerado indicado.');
+                if (msg.kind === 'style' && msg.title !== undefined && (typeof msg.title !== 'string' || !msg.title.trim() || msg.title.length > 80)) throw new Error('Título de fundo inválido.');
+                const shade = recipe?.shade ?? msg.shade ?? defaultLook.shade;
+                const speed = recipe?.speed ?? msg.speed ?? defaultLook.speed;
                 if (!inRange(shade, 0, 85) || !inRange(speed, 0.25, 3)) throw new Error('Confira o escurecimento e a velocidade do fundo.');
                 const frameLook = { ...defaultLook, shade, speed };
                 let candidate: LiveBackdrop;
@@ -589,10 +596,11 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 const previous = liveBackdrop;
                 const startedAt = previous && previous.id === id && previous.kind === msg.kind
                   ? now - (now - previous.startedAt) * previous.look.speed / speed : now;
-                if (msg.kind === 'style' && Object.hasOwn(generated, id)) {
+                if (msg.kind === 'style' && validStyleId(id)) {
                   const style = id as Generated;
-                  const { name: title, ...preset } = generated[style];
-                  candidate = { kind: 'style', id, title, startedAt, look: { ...frameLook, ...preset, background: style } };
+                  const { name: builtinTitle, ...preset } = generated[style];
+                  const title = (msg.title as string | undefined)?.trim() || builtinTitle;
+                  candidate = { kind: 'style', id, title, startedAt, look: { ...frameLook, ...preset, ...(recipe ?? {}), background: style } };
                 } else if (msg.kind === 'video' && libraryVideo.test(id)) {
                   const title = videoTitle(id, library);
                   const look: Look = { ...frameLook, background: 'video', video: `/uploads/${id}` };

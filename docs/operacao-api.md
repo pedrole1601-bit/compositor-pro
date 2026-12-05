@@ -25,9 +25,15 @@ O estado do perfil `operator` inclui `resume`, uma posição opcional para selec
 - `POST /api/biblioteca/pdf` recebe o cabeçalho `x-compositor-tool: pdf-slides` e um formulário com `title` e até 40 campos `pages` em JPEG. A interface renderiza o PDF localmente para gerar essas páginas. A resposta `201` traz `{ id, pages }` de um bloco inserível. O item do bloco tem `kind: 'cena'`, `look.background: 'paginas'` e o campo `image` em cada slide. O catálogo é local. O pacote `.cpro` inclui as páginas usadas pelo roteiro.
 - `GET /api/biblioteca/powerpoint` responde `{ available }` para o LibreOffice local. `POST` no mesmo caminho exige `x-compositor-tool: powerpoint`, mesma origem e acesso local. Recebe um `.pptx` de até 80 MB no campo `file` e devolve PDF. A interface converte as páginas desse PDF pelo mesmo fluxo da Biblioteca. A conversão recusa objetos ativos e mídia externa.
 
+## Estilos de fundo
+
+- `GET /api/fundos` responde `{ presets }`. Cada estilo contém `id`, `title` e `recipe`. O catálogo local aceita até 200 estilos.
+- `POST /api/fundos` salva uma cópia de `{ title, recipe }` e responde `201 { preset }`. `DELETE /api/fundos/:id` remove uma entrada e responde `{ deleted: true }`. As duas operações exigem `x-compositor-tool: background-presets`, acesso local e mesma origem.
+- `recipe` inclui `background`, `color`, `speed`, `shade` e os campos opcionais `accentColor`, `intensity`, `vignette`, `grain`, `seed`, `patternScale` (50–200) e `patternAngle` (−180–180). Aplicar a receita a um item incorpora seus valores ao visual do roteiro, que segue no pacote `.cpro`. O catálogo de estilos pessoais permanece local.
+
 ## Comandos de saída ao vivo
 
-- `backdrop-show` aceita `{ kind: 'style' | 'video', id, shade?, speed? }` com um fundo gerado ou vídeo importado e responde `{ backdropSaved: true }`. A camada altera apenas o fundo de itens textuais e aparece em `state.liveBackdrop` na Operação, projeção e espelho. `backdrop-clear` restaura o fundo original. Preto, troca de projeto e publicação de item visual limpam a camada.
+- `backdrop-show` aceita `{ kind: 'style' | 'video', id, shade?, speed? }` e responde `{ backdropSaved: true }`. Para `style`, pode receber `recipe` e `title`. O campo `recipe.background` identifica o mesmo modelo gerado de `id`. A camada altera apenas o fundo de itens textuais e aparece em `state.liveBackdrop` na Operação, projeção e espelho. `backdrop-clear` restaura o fundo original. Preto, troca de projeto e publicação de item visual limpam a camada.
 - `output-lock` recebe `{ locked: boolean }`. Enquanto `state.outputLocked` está ativo, o servidor suspende avanço por batida e bloqueia comandos que alteram a projeção, preservando o comando Preto. Preparação, prévia e recados de palco continuam disponíveis.
 - `auto-start` recebe `{ seconds, repeat }` para avançar os slides do item ao vivo. `state.autoAdvance` no operador traz `{ seconds, repeat, nextAt }` ou `null`. `auto-stop` encerra. A trava, Preto, avanço manual e troca de item também encerram a sequência. Avanço por batida e por tempo usam uma modalidade por vez.
 

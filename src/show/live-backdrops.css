@@ -1,4 +1,4 @@
-.live-backdrops { width: min(920px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); overflow: auto; }
+.live-backdrops { width: min(990px, calc(100vw - 28px)); max-height: min(820px, calc(100dvh - 28px)); overflow: auto; }
 .live-backdrops-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 18px 13px; border-bottom: 1px solid var(--stroke); }
 .live-backdrops-head h2 { font-size: 19px; }
 .live-backdrops-active { display: flex; align-items: center; gap: 9px; min-height: 53px; padding: 9px 18px; border-bottom: 1px solid var(--stroke); background: var(--chrome); }
@@ -22,6 +22,18 @@
 .live-backdrop-card.is-video .live-backdrop-swatch::after { content: '▶'; display: grid; place-items: center; width: 25px; height: 25px; padding-left: 2px; border: 1px solid #ffffff70; border-radius: 50%; color: #fff; background: #08080a7a; font-size: 10px; }
 .live-backdrop-label { min-width: 0; overflow: hidden; color: var(--ink); font-size: 11px; font-weight: 650; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .live-backdrops-empty { padding: 26px 12px; color: var(--muted); font-size: 12px; text-align: center; }
+.backdrop-edit { display: grid; gap: 8px; margin-top: 2px; }
+.backdrop-palettes { display: flex; flex-wrap: wrap; gap: 5px; }
+.backdrop-palettes button { flex: 1 1 auto; min-height: 28px; padding: 3px 7px; gap: 5px; font-size: 11px; }
+.backdrop-palettes button::before { content: ''; width: 15px; height: 10px; border-radius: 3px; background: linear-gradient(105deg, var(--base-color) 42%, var(--accent-color) 58%); }
+.backdrop-palettes button[aria-pressed='true'] { border-color: var(--accent); background: var(--selected); }
+.backdrop-colors { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: 6px; }
+.backdrop-colors label { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; min-height: 35px; padding: 3px 6px; border: 1px solid var(--stroke); border-radius: 7px; color: var(--muted); font-size: 11px; }
+.backdrop-colors input[type='color'] { flex: 0 0 29px; width: 29px; height: 25px; padding: 1px 3px; cursor: pointer; }
+.backdrop-colors button { min-height: 35px; padding-inline: 8px; font-size: 11px; }
+.backdrop-finish { min-width: 0; border: 1px solid var(--stroke); border-radius: 7px; background: var(--chrome); }
+.backdrop-finish summary { min-height: 33px; align-content: center; padding: 5px 9px; cursor: pointer; font-size: 12px; }
+.backdrop-finish .live-backdrops-adjustments { border: 0; border-top: 1px solid var(--stroke); border-radius: 0; }
 .live-backdrops-preview-panel { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .live-backdrops-preview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 9px; min-width: 0; padding: 3px 1px; }
 .live-backdrops-preview-heading strong { font-size: 12px; }
@@ -32,6 +44,11 @@
 .live-backdrops-adjustments label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 650; }
 .live-backdrops-adjustments output { color: var(--ink); font-size: 10px; font-variant-numeric: tabular-nums; }
 .live-backdrops-adjustments input[type='range'] { grid-column: 1 / -1; width: 100%; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
+.backdrop-preset-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.backdrop-preset-actions button { min-height: 33px; font-size: 12px; }
+.backdrop-preset-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 7px; padding: 9px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--chrome); }
+.backdrop-preset-form label { display: grid; gap: 5px; color: var(--muted); font-size: 11px; }
+.backdrop-preset-form input, .backdrop-preset-form button { min-height: 35px; font-size: 12px; }
 .live-backdrops-status { min-height: 1.5rem; padding: 2px 18px 8px; color: var(--muted); font-size: 12px; }
 .live-backdrops-status:empty { min-height: 0; padding-bottom: 0; }
 .live-backdrops-status[data-tone='success'] { color: #a4dabc; }
@@ -62,4 +79,6 @@
   .live-backdrops-preview-panel { grid-template-columns: minmax(0, 1fr); }
   .live-backdrops-preview-heading { grid-column: auto; }
   .live-backdrops-actions button { flex: 1; }
+  .backdrop-colors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .backdrop-colors button { grid-column: 1 / -1; }
 }

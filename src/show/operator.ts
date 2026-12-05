@@ -175,8 +175,9 @@ const libraryPanel = setupLibrary(send, title => confirm('Remover bloco da Bibli
 element('library-open').onclick = libraryPanel.open;
 const stageMessagePanel = setupStageMessage(send);
 stageMessageButton.onclick = stageMessagePanel.open;
-const liveBackdropsPanel = setupLiveBackdrops(send);
-liveBackdropsButton.onclick = liveBackdropsPanel.open;
+const liveBackdropsPanel = setupLiveBackdrops(send, studio.useBackground, confirm);
+liveBackdropsButton.onclick = () => liveBackdropsPanel.open();
+element('create-backdrop').onclick = () => liveBackdropsPanel.open(true, studio.currentLook());
 const autoAdvancePanel = setupAutoAdvance(send);
 element('auto-advance-open').addEventListener('click', () => autoAdvancePanel.update(state, online));
 outputLockButton.onclick = () => send('output-lock', { locked: !state.outputLocked });

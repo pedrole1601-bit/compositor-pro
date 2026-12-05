@@ -1,10 +1,11 @@
 import { effects, generated, sources } from '../shared/show.js';
 import type { Cursor, Generated, Look, ShowItem } from '../shared/show.js';
+import type { BackgroundRecipe } from '../shared/background-presets.js';
 import { element } from './connection.js';
 import { uploadVideo } from './media-upload.js';
 
-const ranges = { speed: '×', shade: '%', intensity: '%', size: '%', duration: ' ms', stagger: ' ms', vignette: '%', grain: '%' } as const;
-const defaults = { intensity: 68, stagger: 75 };
+const ranges = { speed: '×', shade: '%', intensity: '%', size: '%', duration: ' ms', stagger: ' ms', vignette: '%', grain: '%', patternScale: '%', patternAngle: '°' } as const;
+const defaults = { intensity: 68, stagger: 75, vignette: 62, grain: 25, patternScale: 100, patternAngle: 0 };
 const sameLook = (first: Look, second: Look) => JSON.stringify(first) === JSON.stringify(second);
 
 export function createStudio(
@@ -198,7 +199,7 @@ export function createStudio(
         for (const input of inputs) {
           const key = input.dataset.look as keyof Look;
           if (key === 'video' || key === 'accentColor') continue;
-          const value = look[key] ?? defaults[key as keyof typeof defaults] ?? (key === 'vignette' ? 62 : key === 'grain' ? 25 : undefined);
+          const value = look[key] ?? defaults[key as keyof typeof defaults];
           input.value = String(value);
           if (input.type === 'range') panel.querySelector<HTMLOutputElement>(`output[for="${input.id}"]`)!.value = value + ranges[key as keyof typeof ranges];
         }
@@ -216,6 +217,12 @@ export function createStudio(
       }
       return draft ? { ...item, look } : item;
     },
+    useBackground(recipe: BackgroundRecipe): boolean {
+      if (!item || item.look.background === 'paginas') return false;
+      update(recipe);
+      return true;
+    },
+    currentLook: () => item ? drafts.get(item.id)?.look ?? item.look : undefined,
     useVideo(url: string): boolean {
       if (!item || item.look.background === 'paginas') return false;
       update({ background: 'video', video: url });

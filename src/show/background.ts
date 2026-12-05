@@ -7,7 +7,8 @@ const fragment = `
 precision highp float;
 uniform vec2 resolution;
 uniform vec3 tint, accentTint;
-uniform float time, style, intensity, seed, vignetteAmount, grainAmount;
+uniform float useAccent;
+uniform float time, style, intensity, seed, vignetteAmount, grainAmount, patternScale, patternAngle;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -37,6 +38,9 @@ float particles(vec2 p, float scale, float radius, float drift) {
 void main() {
   vec2 uv = gl_FragCoord.xy / resolution;
   vec2 p = (gl_FragCoord.xy - resolution * 0.5) / resolution.y;
+  float angle = radians(patternAngle);
+  mat2 patternTransform = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+  p = patternTransform * p * patternScale;
   vec2 q = p + vec2(seed * 0.736, seed * 0.617);
   float t = time * 0.2;
   float detail = clouds(q * 2.2 + vec2(t * 0.24, -t * 0.12));
@@ -112,7 +116,7 @@ void main() {
     veil = 0.16 * detail + sides * (0.44 * left + 0.36 * right + 0.2 * distant + 0.15 * particles(q + drift, 11.0, 0.14, t));
     highlight = sides * (0.19 * left + 0.16 * right + 0.1 * distant);
     accent = accentTint;
-  } else {
+  } else if (style < 11.5) {
     float sweep = p.y - 0.17 - 0.055 * sin(t * 0.23 + seed);
     vec2 lens = vec2(p.x + 0.52 + 0.075 * sin(t * 0.21), sweep);
     float glare = light(length(lens * vec2(0.71, 2.15)), 0.23);
@@ -121,7 +125,51 @@ void main() {
     veil = 0.19 * detail + 0.46 * glare + 0.3 * streak + 0.14 * reflection;
     highlight = 0.58 * streak + 0.14 * glare * glare;
     accent = mix(tint, accentTint, reflection);
+  } else if (style < 12.5) {
+    vec2 flow = p + vec2(0.15 * sin(p.y * 3.2 + t * 0.72), 0.11 * sin(p.x * 4.1 - t * 0.52));
+    float fold = flow.x * 1.18 + flow.y * 1.55 + 0.12 * sin(flow.y * 5.0 + t * 0.5);
+    float silk = sin(fold * 7.4 + detail * 2.6);
+    float band = pow(max(0.0, 0.5 + 0.5 * silk), 7.0);
+    float sheen = light(sin(fold * 7.4 + detail * 2.6) - 0.84, 0.075);
+    veil = 0.19 + 0.46 * (0.5 + 0.5 * silk) + 0.28 * band;
+    highlight = 0.36 * sheen + 0.15 * light(fold + 0.14 * sin(t), 0.09);
+    accent = mix(vec3(0.54, 0.035, 0.29), vec3(0.035, 0.24, 0.74), smoothstep(-0.42, 0.48, p.x - 0.43 * p.y + 0.13 * sin(t * 0.32)));
+  } else if (style < 13.5) {
+    vec2 pane = p * vec2(4.8, 4.0);
+    vec2 cell = floor(pane);
+    vec2 f = fract(pane) - 0.5;
+    float diagonal = abs(f.x + f.y * (mod(cell.x + cell.y, 2.0) < 1.0 ? 0.76 : -0.76));
+    float seam = smoothstep(0.39, 0.46, max(abs(f.x), abs(f.y))) * (1.0 - smoothstep(0.0, 0.035, diagonal));
+    float facet = 0.5 + 0.5 * sin(dot(cell, vec2(1.71, 2.43)) + seed * 0.13);
+    float prism = 0.5 + 0.5 * sin(pane.x * 1.2 + pane.y * 0.8 + t * 0.16);
+    veil = 0.22 + 0.26 * facet + 0.16 * prism;
+    highlight = 0.23 * seam + 0.1 * light(diagonal - 0.16, 0.035);
+    accent = mix(vec3(0.07, 0.36, 0.53), vec3(0.34, 0.55, 0.77), facet * 0.62 + prism * 0.24);
+  } else if (style < 14.5) {
+    vec2 orb = p - vec2(0.08, 0.015);
+    float radius = length(orb * vec2(1.0, 1.06));
+    float corona = light(radius - 0.31 - 0.014 * sin(atan(orb.y, orb.x) * 8.0 + t * 0.24), 0.035);
+    float rim = light(radius - 0.31, 0.012);
+    float core = 1.0 - smoothstep(0.28, 0.302, radius);
+    float coronaPulse = 0.88 + 0.12 * sin(t * 0.55);
+    veil = 0.08 * detail + corona * coronaPulse * 0.76 + rim * 0.33;
+    highlight = 0.54 * rim + 0.16 * light(radius - 0.37, 0.065);
+    accent = mix(vec3(0.31, 0.105, 0.025), vec3(0.95, 0.43, 0.10), 1.0 - smoothstep(0.275, 0.36, radius));
+    accent *= 1.0 - core;
+    veil *= 1.0 - core;
+    highlight *= 1.0 - core;
+  } else {
+    vec2 drift = vec2(t * 0.018, -t * 0.013);
+    float stars = particles(q + drift, 12.0, 0.055, t);
+    float fineStars = particles(q * 1.18 - drift, 24.0, 0.032, t);
+    float links = light(sin((p.x * 5.4 + p.y * 3.2 + seed * 0.03)) - 0.91, 0.055)
+      * smoothstep(0.16, 0.78, noise(floor((p + drift) * 5.0) + 2.0));
+    float haze = clouds(q * 1.6 + vec2(t * 0.012, -t * 0.009));
+    veil = 0.12 + 0.2 * haze + 0.38 * stars + 0.16 * fineStars + 0.12 * links;
+    highlight = 0.62 * stars + 0.29 * fineStars + 0.22 * links;
+    accent = mix(vec3(0.025, 0.18, 0.22), vec3(0.12, 0.61, 0.7), smoothstep(0.22, 0.82, haze));
   }
+  if (useAccent > 0.5 && (style < 7.5 || style > 11.5)) accent = mix(accent, accentTint, 0.68);
   float vignette = 1.0 - (vignetteAmount * 0.01) * smoothstep(0.31, 0.71, length((uv - 0.5) * vec2(1.04, 0.86)));
   vec3 color = vec3(0.035, 0.039, 0.061) + accent * (0.08 + detail * 0.19) + tint * veil * 0.85;
   color = color * intensity * vignette + vec3(1.0, 0.88, 0.74) * highlight * intensity * 0.64;
@@ -163,12 +211,15 @@ export function generatedBackground() {
       gl.uniform2f(uniforms.resolution, width, height);
       gl.uniform3fv(uniforms.tint, rgb);
       gl.uniform3fv(uniforms.accentTint, accentRgb);
+      gl.uniform1f(uniforms.useAccent, look.accentColor === undefined ? 0 : 1);
       gl.uniform1f(uniforms.time, elapsed);
       gl.uniform1f(uniforms.style, styles.indexOf(look.background));
       gl.uniform1f(uniforms.intensity, (look.intensity ?? 68) / 70);
       gl.uniform1f(uniforms.seed, look.seed ?? generated[look.background as Generated].seed);
       gl.uniform1f(uniforms.vignetteAmount, look.vignette ?? 62);
       gl.uniform1f(uniforms.grainAmount, look.grain ?? 25);
+      gl.uniform1f(uniforms.patternScale, (look.patternScale ?? 100) / 100);
+      gl.uniform1f(uniforms.patternAngle, look.patternAngle ?? 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     if (!motion.matches) schedule();
@@ -203,7 +254,7 @@ export function generatedBackground() {
     const point = gpu.getAttribLocation(program, 'point');
     gpu.enableVertexAttribArray(point);
     gpu.vertexAttribPointer(point, 2, gpu.FLOAT, false, 0, 0);
-    uniforms = Object.fromEntries(['resolution', 'tint', 'accentTint', 'time', 'style', 'intensity', 'seed', 'vignetteAmount', 'grainAmount'].map(name => [name, gpu.getUniformLocation(program, name)]));
+    uniforms = Object.fromEntries(['resolution', 'tint', 'accentTint', 'useAccent', 'time', 'style', 'intensity', 'seed', 'vignetteAmount', 'grainAmount', 'patternScale', 'patternAngle'].map(name => [name, gpu.getUniformLocation(program, name)]));
     canvas.addEventListener('webglcontextlost', () => { gl = null; field.removeAttribute('data-gpu'); });
     field.append(canvas, finish);
     field.setAttribute('data-gpu', '');
@@ -219,8 +270,9 @@ export function generatedBackground() {
     field,
     update(next: Look, visible: boolean) {
       if (!look || next.color !== look.color) rgb = [1, 3, 5].map(index => parseInt(next.color.slice(index, index + 2), 16) / 255);
-      if (!look || next.accentColor !== look.accentColor) accentRgb = [1, 3, 5].map(index => parseInt((next.accentColor ?? next.color).slice(index, index + 2), 16) / 255);
-      const change = !look || next.background !== look.background || next.seed !== look.seed || next.color !== look.color || next.accentColor !== look.accentColor || next.intensity !== look.intensity || next.vignette !== look.vignette || next.grain !== look.grain;
+      const accent = next.accentColor ?? next.color;
+      if (!look || accent !== (look.accentColor ?? look.color)) accentRgb = [1, 3, 5].map(index => parseInt(accent.slice(index, index + 2), 16) / 255);
+      const change = !look || next.background !== look.background || next.seed !== look.seed || next.color !== look.color || next.accentColor !== look.accentColor || next.intensity !== look.intensity || next.vignette !== look.vignette || next.grain !== look.grain || next.patternScale !== look.patternScale || next.patternAngle !== look.patternAngle;
       look = next;
       field.style.setProperty('--accent-tint', next.accentColor ?? next.color);
       field.style.setProperty('--vignette-opacity', String((next.vignette ?? 62) / 100));
