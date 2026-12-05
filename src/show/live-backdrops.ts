@@ -24,8 +24,8 @@ const palettes = [
 ] as const;
 
 function getRecipe(look: Look): BackgroundRecipe {
-  const { background, color, accentColor, seed, speed, shade, intensity, vignette, grain, patternScale, patternAngle } = look;
-  return { background: background as Generated, color, accentColor, seed, speed, shade, intensity, vignette, grain, patternScale, patternAngle };
+  const { background, color, accentColor, seed, speed, shade, intensity, vignette, grain, patternScale, patternAngle, layers } = look;
+  return { background: background as Generated, color, accentColor, seed, speed, shade, intensity, vignette, grain, patternScale, patternAngle, layers };
 }
 
 function builtInChoice(id: Generated): Choice {
@@ -35,8 +35,8 @@ function builtInChoice(id: Generated): Choice {
 
 export function setupLiveBackdrops(
   send: (action: string, values?: object) => boolean,
-  useInStudio: (recipe: BackgroundRecipe) => boolean,
   confirmRemoval: (title: string, message: string) => Promise<boolean>,
+  openBuilder: (preset?: BackgroundPreset) => void,
 ) {
   document.body.insertAdjacentHTML('beforeend', `
     <dialog id="live-backdrops-dialog" class="live-backdrops" aria-labelledby="live-backdrops-title">
@@ -87,6 +87,7 @@ export function setupLiveBackdrops(
             </details>
           </div>
           <div class="backdrop-preset-actions">
+            <button id="backdrop-open-builder" type="button">Construir fundo</button>
             <button id="backdrop-save-toggle" type="button" aria-expanded="false" aria-controls="backdrop-preset-form" hidden>Salvar estilo</button>
             <button id="backdrop-delete" type="button" class="danger" hidden>Excluir estilo</button>
           </div>
@@ -100,7 +101,6 @@ export function setupLiveBackdrops(
       <footer class="live-backdrops-actions">
         <span id="live-backdrops-guidance" class="live-backdrops-guidance">Inicie um item de texto para liberar a aplicação do fundo.</span>
         <button type="button" data-backdrop-close>Fechar</button>
-        <button id="backdrop-stage" type="button" class="primary" hidden>Usar na prévia</button>
         <button id="live-backdrops-apply" type="button" class="primary" disabled>Usar no telão</button>
       </footer>
     </dialog>`);
@@ -117,7 +117,6 @@ export function setupLiveBackdrops(
   const help = document.getElementById('live-backdrops-help')!;
   const shadeInput = document.getElementById('live-backdrops-shade') as HTMLInputElement;
   const speedInput = document.getElementById('live-backdrops-speed') as HTMLInputElement;
-  const create = element<HTMLButtonElement>('backdrop-stage');
   const finish = element('live-backdrops-edit');
   const color = element<HTMLInputElement>('backdrop-color');
   const accentColor = element<HTMLInputElement>('backdrop-accent');
@@ -127,6 +126,7 @@ export function setupLiveBackdrops(
   const saveToggle = element<HTMLButtonElement>('backdrop-save-toggle');
   const saveButton = element<HTMLButtonElement>('backdrop-save');
   const deleteButton = element<HTMLButtonElement>('backdrop-delete');
+  const builderButton = element<HTMLButtonElement>('backdrop-open-builder');
   let online = false;
   let state: ShowState | null = null;
   let active: LiveBackdrop | null = null;
@@ -136,7 +136,6 @@ export function setupLiveBackdrops(
   let catalogBusy = false;
   let catalogLoading = false;
   let catalogRevision = 0;
-  let studioMode = false;
   let videos: VideoEntry[] = [];
   let loading = false;
   let pending = false;
@@ -151,8 +150,11 @@ export function setupLiveBackdrops(
   }
 
   function syncFilmControls() {
-    const editable = selected?.kind === 'style';
+    const layered = !!selected?.look.layers;
+    const editable = selected?.kind === 'style' && !layered;
     finish.hidden = saveToggle.hidden = !editable;
+    speedInput.closest('label')!.hidden = layered;
+    builderButton.textContent = layered ? 'Editar camadas' : 'Construir fundo';
     deleteButton.hidden = !selected?.presetId;
     deleteButton.disabled = saveToggle.disabled = saveButton.disabled = catalogBusy;
     if (!editable || !selected) { setSaveForm(false); return; }
@@ -211,9 +213,9 @@ export function setupLiveBackdrops(
 
   function renderActive() {
     document.getElementById('live-backdrops-active-title')!.textContent = active?.title ?? 'Fundo do roteiro';
-    detail.textContent = active?.kind === 'video' ? 'Vídeo em loop no telão' : 'Fundo gerado no telão';
+    detail.textContent = active?.kind === 'video' ? 'Vídeo em loop no telão' : active?.look.layers ? 'Fundo em camadas no telão' : 'Fundo gerado no telão';
     detail.hidden = !active;
-    restore.hidden = !active || studioMode;
+    restore.hidden = !active;
   }
 
   function setStatus(message: string, tone: 'info' | 'success' | 'error' = 'info') {
@@ -234,7 +236,7 @@ export function setupLiveBackdrops(
       }));
     list.replaceChildren();
     empty.hidden = choices.length > 0;
-    empty.textContent = tab === 'saved' ? catalogLoading ? 'Carregando estilos…' : 'Crie um fundo em Gerados e salve seu estilo.'
+    empty.textContent = tab === 'saved' ? catalogLoading ? 'Carregando estilos…' : 'Construa um fundo ou guarde um estilo gerado.'
       : loading ? 'Carregando vídeos locais…' : 'Nenhum vídeo local na Biblioteca.';
     for (const choice of choices) {
       const button = document.createElement('button');
@@ -247,9 +249,15 @@ export function setupLiveBackdrops(
       button.dataset.kind = choice.kind;
       button.dataset.key = selectionKey(choice);
       if (choice.kind === 'style') {
-        button.dataset.preset = choice.id;
-        button.style.setProperty('--swatch', choice.look.color);
-        button.style.setProperty('--swatch-accent', choice.look.accentColor ?? choice.look.color);
+        if (choice.look.layers) {
+          button.dataset.layered = 'true';
+          button.style.setProperty('--swatch', choice.look.layers.at(-1)?.color ?? choice.look.color);
+          button.style.setProperty('--swatch-accent', choice.look.layers[0]?.color ?? choice.look.color);
+        } else {
+          button.dataset.preset = choice.id;
+          button.style.setProperty('--swatch', choice.look.color);
+          button.style.setProperty('--swatch-accent', choice.look.accentColor ?? choice.look.color);
+        }
       }
       const swatch = document.createElement('span');
       swatch.className = 'live-backdrop-swatch';
@@ -336,6 +344,15 @@ export function setupLiveBackdrops(
   shadeInput.addEventListener('input', updateAdjustmentValues);
   speedInput.addEventListener('input', updateAdjustmentValues);
   color.addEventListener('input', () => adjustFilm({ color: color.value }));
+  builderButton.onclick = () => {
+    if (pending) return;
+    const choice = selected;
+    const preset = choice?.look.layers ? {
+      id: choice.presetId ?? '', title: choice.title, recipe: getRecipe(choice.look),
+    } : undefined;
+    dialog.close();
+    openBuilder(preset);
+  };
   accentColor.addEventListener('input', () => adjustFilm({ accentColor: accentColor.value }));
   paletteButtons.forEach((button, index) => {
     button.onclick = () => {
@@ -410,20 +427,16 @@ export function setupLiveBackdrops(
       setStatus(error instanceof Error ? error.message : 'Não foi possível excluir o estilo.', 'error');
     } finally { catalogBusy = false; syncFilmControls(); }
   };
-  create.onclick = () => {
-    if (selected?.kind === 'style' && useInStudio(getRecipe(selected.look))) dialog.close();
-    else setStatus('Escolha um item com visual editável para usar este fundo.', 'error');
-  };
   dialog.addEventListener('close', renderPreview);
   restore.addEventListener('click', () => {
-    if (studioMode || !eligible() || pending) return;
+    if (!eligible() || pending) return;
     if (!send('backdrop-clear')) return setStatus('Sem conexão com a saída. Tente novamente.', 'error');
     pending = true;
     renderEligibility();
     setStatus('Solicitando restauração do fundo do roteiro…');
   });
   apply.addEventListener('click', () => {
-    if (studioMode || !selected || !eligible() || pending) return;
+    if (!selected || !eligible() || pending) return;
     const recipe = selected.kind === 'style' ? getRecipe(selected.look) : undefined;
     if (!send('backdrop-show', { kind: selected.kind, id: selected.id, shade: selected.look.shade, speed: selected.look.speed, ...(recipe ? { title: selected.title, recipe } : {}) })) {
       return setStatus('Sem conexão com a saída. Tente novamente.', 'error');
@@ -434,15 +447,11 @@ export function setupLiveBackdrops(
   });
 
   function renderEligibility() {
-    apply.hidden = studioMode;
-    create.hidden = !studioMode;
-    create.disabled = selected?.kind !== 'style';
     apply.disabled = !selected || !eligible() || pending;
     restore.disabled = !active || !eligible() || pending;
     shadeInput.disabled = speedInput.disabled = !selected;
     const itemIsText = !!state?.item && state.item.kind !== 'cena';
-    guidance.textContent = studioMode ? 'Use o fundo na prévia do item e salve o visual pelo Estúdio.'
-      : !online ? 'Conecte-se à saída para aplicar fundos.'
+    guidance.textContent = !online ? 'Conecte-se à saída para aplicar fundos.'
       : outputLocked() ? 'Destrave o telão para mudar o fundo.'
       : !itemIsText ? 'Inicie uma letra, passagem ou aviso para liberar a aplicação.'
         : state?.display === 'black' ? 'Acenda a saída com um item de texto para liberar a aplicação.'
@@ -452,20 +461,8 @@ export function setupLiveBackdrops(
   renderList();
   renderActive();
   return {
-    open(fromStudio = false, base?: Look) {
-      studioMode = fromStudio;
-      element('live-backdrops-title').textContent = fromStudio ? 'Criador de fundos' : 'Fundos ao vivo';
+    open() {
       if (!dialog.open) dialog.showModal();
-      if (fromStudio) {
-        setTab('generated');
-        if (base && Object.hasOwn(generated, base.background)) {
-          selected = builtInChoice(base.background as Generated);
-          selected.look = { ...selected.look, ...getRecipe(base) };
-        } else selected = builtInChoice('seda');
-        syncAdjustmentInputs(selected);
-        element('live-backdrops-preview-name').textContent = selected.title;
-        renderList();
-      }
       setStatus('');
       renderEligibility();
       renderActive();
@@ -499,6 +496,7 @@ export function setupLiveBackdrops(
       return dialog.open;
     },
     saved() {
+      if (!pending) return;
       pending = false;
       renderEligibility();
       setStatus('Fundo ao vivo atualizado.', 'success');

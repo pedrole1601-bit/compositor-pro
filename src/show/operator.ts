@@ -13,6 +13,7 @@ import { setupScenes } from './scenes.js';
 import { setupLibrary } from './library.js';
 import { setupStageMessage } from './stage-message.js';
 import { setupLiveBackdrops } from './live-backdrops.js';
+import { setupBackgroundBuilder } from './background-builder.js';
 import { setupQuickFind } from './quick-find.js';
 import { setupAutoAdvance } from './auto-advance.js';
 
@@ -71,7 +72,7 @@ const send = connect('operator', message => {
   if (message.libraryBlockSaved) libraryPanel.saved('library-block-save', message.libraryBlockSaved.id);
   if (message.libraryBlockDeleted) libraryPanel.saved('library-block-delete');
   if (message.stageMessageSaved) stageMessagePanel.saved();
-  if (message.backdropSaved) liveBackdropsPanel.saved();
+  if (message.backdropSaved) { liveBackdropsPanel.saved(); backgroundBuilder.saved(); }
   if (message.libraryUndone) {
     undoInsertion = null;
     undoPending = false;
@@ -93,7 +94,7 @@ const send = connect('operator', message => {
     saveButton.disabled = false;
     if (element<HTMLDialogElement>('screens-dialog').open) screens.error(message.error);
     else if (editor.open) element('editor-error').textContent = message.error;
-    else if (!libraryPanel.error(message.error) && !stageMessagePanel.error(message.error) && !liveBackdropsPanel.error(message.error) &&
+    else if (!libraryPanel.error(message.error) && !stageMessagePanel.error(message.error) && !backgroundBuilder.error(message.error) && !liveBackdropsPanel.error(message.error) &&
       !autoAdvancePanel.error(message.error) && !toolbox.error(message.error) && !studio.error(message.error)) notice(message.error);
   }
   if (message.visualSaved) studio.saved(message.visualSaved.id, message.visualSaved.look);
@@ -175,9 +176,10 @@ const libraryPanel = setupLibrary(send, title => confirm('Remover bloco da Bibli
 element('library-open').onclick = libraryPanel.open;
 const stageMessagePanel = setupStageMessage(send);
 stageMessageButton.onclick = stageMessagePanel.open;
-const liveBackdropsPanel = setupLiveBackdrops(send, studio.useBackground, confirm);
+const backgroundBuilder = setupBackgroundBuilder(() => ({ state, online }), studio.useBackground, send, confirm);
+const liveBackdropsPanel = setupLiveBackdrops(send, confirm, preset => backgroundBuilder.open({ mode: 'live', preset }));
 liveBackdropsButton.onclick = () => liveBackdropsPanel.open();
-element('create-backdrop').onclick = () => liveBackdropsPanel.open(true, studio.currentLook());
+element('create-backdrop').onclick = () => backgroundBuilder.open({ mode: 'studio', look: studio.currentLook() });
 const autoAdvancePanel = setupAutoAdvance(send);
 element('auto-advance-open').addEventListener('click', () => autoAdvancePanel.update(state, online));
 outputLockButton.onclick = () => send('output-lock', { locked: !state.outputLocked });
@@ -317,6 +319,7 @@ function render(replay = false): void {
   libraryPanel.update(online, { items: state.library, anchor: item ?? null, revision: state.revision });
   stageMessagePanel.update(online, state.screens, state.stageMessage ?? null);
   liveBackdropsPanel.update(online, state);
+  backgroundBuilder.update();
   autoAdvancePanel.update(state, online);
   liveBackdropsButton.toggleAttribute('data-active', !!state.liveBackdrop);
   const backdropLabel = state.liveBackdrop ? 'Fundos ao vivo · ativo' : 'Fundos ao vivo';

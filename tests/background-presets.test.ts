@@ -22,6 +22,7 @@ test('salva receitas de fundo, valida parâmetros e exige confirmação de orige
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/fundos`;
   const toolHeader = { 'x-compositor-tool': 'background-presets' };
   const recipe: BackgroundRecipe = { background: 'vitral', color: '#3399dd', accentColor: '#aa4433', speed: 1.5, shade: 55, seed: 99, patternScale: 125, patternAngle: -30 };
+  const layer = { id: 'base', name: 'Base', kind: 'gradient' as const, visible: true, opacity: 100, blend: 'normal' as const, x: 0, y: 0, scale: 100, rotation: 0, speed: 1, motion: 'none' as const, blur: 0, color: '#112233', accentColor: '#445566', pattern: 'aurora' as const, media: '', seed: 7 };
   const save = (candidate: object, extra?: Record<string, string>) => fetch(url, {
     method: 'POST', headers: { 'content-type': 'application/json', ...toolHeader, ...extra },
     body: JSON.stringify({ title: 'Órbita da abertura', recipe: candidate }),
@@ -31,6 +32,8 @@ test('salva receitas de fundo, valida parâmetros e exige confirmação de orige
     assert.deepEqual(await catalog(), []);
     assert.equal((await save(recipe, { origin: 'https://example.invalid' })).status, 403);
     assert.equal((await save({ ...recipe, patternAngle: 181 })).status, 400);
+    assert.equal((await save({ ...recipe, layers: [{ ...layer, opacity: 101 }] })).status, 400);
+    assert.equal((await save({ ...recipe, layers: [layer, { ...layer }] })).status, 400);
     assert.equal((await save({ ...recipe, unsupported: 12 })).status, 400);
     assert.equal((await save({ ...recipe, unsupported: 'a'.repeat(13000) })).status, 413);
     const created = await save(recipe);
@@ -39,6 +42,10 @@ test('salva receitas de fundo, valida parâmetros e exige confirmação de orige
     assert.deepEqual(preset.recipe, recipe);
     assert.deepEqual(JSON.parse(readFileSync(path.join(data, 'fundos.json'), 'utf8')), [preset]);
     assert.deepEqual(await catalog(), [preset]);
+    const updated = await fetch(`${url}/${preset.id}`, { method: 'PUT', headers: { 'content-type': 'application/json', ...toolHeader }, body: JSON.stringify({ title: 'Camadas', recipe: { ...recipe, layers: [layer] } }) });
+    assert.equal(updated.status, 200);
+    assert.deepEqual((await updated.json() as { preset: BackgroundPreset }).preset.recipe.layers, [layer]);
+    assert.equal((await fetch(`${url}/missing`, { method: 'PUT', headers: { 'content-type': 'application/json', ...toolHeader }, body: JSON.stringify({ title: 'Nada', recipe }) })).status, 404);
     const deleting = url + '/' + preset.id;
     assert.equal((await fetch(deleting, { method: 'DELETE' })).status, 403);
     assert.equal((await fetch(deleting, { method: 'DELETE', headers: toolHeader })).status, 200);

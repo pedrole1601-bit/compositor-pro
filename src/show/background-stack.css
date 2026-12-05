@@ -1,0 +1,40 @@
+.background-stack {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: transparent;
+}
+.background-stack__layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform: translate(var(--layer-x), var(--layer-y)) scale(var(--layer-scale)) rotate(var(--layer-rotation));
+  transform-origin: center;
+}
+.background-stack__motion, .background-stack__media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.background-stack__media { filter: blur(var(--layer-blur)); }
+.background-stack__media > .field { position: absolute; inset: 0; width: 100%; height: 100%; }
+.background-stack__image, .background-stack__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.background-stack__layer[data-motion='drift'] .background-stack__motion { animation: background-layer-drift var(--layer-duration, 22s) ease-in-out infinite alternate; }
+.background-stack__layer[data-motion='pulse'] .background-stack__motion { animation: background-layer-pulse var(--layer-duration, 22s) ease-in-out infinite alternate; }
+.background-stack__layer[data-motion='rotate'] .background-stack__motion { animation: background-layer-rotate var(--layer-duration, 22s) linear infinite; }
+.background-stack__layer[data-paused] .background-stack__motion { animation-play-state: paused; }
+.background-stack__layer[hidden] { display: none; }
+@keyframes background-layer-drift { from { transform: translate(-3%, -2%) scale(1.02); } to { transform: translate(3%, 2%) scale(1.08); } }
+@keyframes background-layer-pulse { from { transform: scale(.97); } to { transform: scale(1.04); } }
+@keyframes background-layer-rotate { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .background-stack__motion { animation: none !important; }
+}

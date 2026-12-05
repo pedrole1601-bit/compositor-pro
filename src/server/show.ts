@@ -7,7 +7,7 @@ import type { Express } from 'express';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 import { adjacent, defaultLook, defaultScreens, demo, effects, generated, kinds, markedSlide, sources } from '../shared/show.js';
-import type { AutoAdvance, Cursor, Generated, LiveBackdrop, Look, ScreenSettings, ShowItem, ShowState, StageMessage, Transport } from '../shared/show.js';
+import type { AutoAdvance, BackgroundLayer, Cursor, Generated, LiveBackdrop, Look, ScreenSettings, ShowItem, ShowState, StageMessage, Transport } from '../shared/show.js';
 import { setupRundownRoutes } from './rundown-http.js';
 import { commitEventImport } from './event-transaction.js';
 import { buildOverlay, setupQRTool } from './onair.js';
@@ -17,7 +17,7 @@ import { getPageImageName, inspectMedia } from './rundown-package.js';
 import { createLibraryBlocks } from './library-blocks.js';
 import { setupPdfSlides } from './pdf-slides.js';
 import { setupPowerpoint } from './powerpoint.js';
-import { parseBackgroundRecipe, setupBackgroundPresetRoutes, validStyleId } from './background-presets.js';
+import { parseBackgroundLayers, parseBackgroundRecipe, setupBackgroundPresetRoutes, validStyleId } from './background-presets.js';
 import type { Resolution, Scene } from '../shared/types.js';
 
 export function isLocal(req: IncomingMessage): boolean {
@@ -74,6 +74,7 @@ function validateLook(look: Look): void {
       (look.grain !== undefined && !inRange(look.grain, 0, 100)) ||
       (look.patternScale !== undefined && !inRange(look.patternScale, 50, 200)) ||
       (look.patternAngle !== undefined && !inRange(look.patternAngle, -180, 180)) ||
+      (look.layers !== undefined && (!Object.hasOwn(generated, look.background) || (() => { try { parseBackgroundLayers(look.layers); return false; } catch { return true; } })())) ||
       (look.sceneId !== undefined && (typeof look.sceneId !== 'string' || !/^[\w-]{1,80}$/.test(look.sceneId))) ||
       typeof look.video !== 'string' || (look.video !== '' && !/^\/uploads\/[\w.-]{1,220}\.(mp4|webm)$/i.test(look.video)) ||
       (look.background === 'video' && !look.video)) {
@@ -105,6 +106,8 @@ type Role = 'operator' | 'projection' | 'mirror' | 'remote' | 'stage';
 type Display = ShowState['display'];
 const libraryVideo = /^[\w.-]{1,220}\.(?:mp4|webm)$/i;
 const outputCommands = new Set(['cue', 'step', 'toggle-text', 'transport', 'pulse', 'overlay-show', 'overlay-clear', 'backdrop-show', 'backdrop-clear', 'auto-start']);
+const layerVideoTimeline = (look?: Pick<Look, 'layers'>): string => JSON.stringify(look?.layers?.filter(layer => layer.kind === 'video')
+  .map(({ id, media, speed }) => [id, media, speed]).sort((first, second) => String(first[0]).localeCompare(String(second[0]))) ?? []);
 
 function videoTitle(file: string, library: ShowItem[]): string {
   const inRundown = library.find(item => item.look.background === 'video' && item.look.video === `/uploads/${file}`);
@@ -337,7 +340,9 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
     if (!item || item.kind === 'cena') liveBackdrop = null;
     const look = item?.look;
     const previous = liveItem?.look;
-    if (look?.background !== 'video') videoStartedAt = null;
+    if (look?.layers?.some(layer => layer.kind === 'video')) {
+      if (videoStartedAt === null || layerVideoTimeline(look) !== layerVideoTimeline(previous)) videoStartedAt = Date.now();
+    } else if (look?.background !== 'video') videoStartedAt = null;
     else {
       const now = Date.now();
       if (previous?.background !== 'video' || previous.video !== look.video || videoStartedAt === null) videoStartedAt = now;
@@ -594,13 +599,15 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 let candidate: LiveBackdrop;
                 const now = Date.now();
                 const previous = liveBackdrop;
-                const startedAt = previous && previous.id === id && previous.kind === msg.kind
+                const startedAt = previous && previous.id === id && previous.kind === msg.kind &&
+                  layerVideoTimeline(previous.look) === layerVideoTimeline(recipe)
                   ? now - (now - previous.startedAt) * previous.look.speed / speed : now;
                 if (msg.kind === 'style' && validStyleId(id)) {
                   const style = id as Generated;
                   const { name: builtinTitle, ...preset } = generated[style];
                   const title = (msg.title as string | undefined)?.trim() || builtinTitle;
                   candidate = { kind: 'style', id, title, startedAt, look: { ...frameLook, ...preset, ...(recipe ?? {}), background: style } };
+                  if (inspectMedia([{ ...liveItem, look: candidate.look }], uploadsDir, sceneCatalog).missing.length) throw new Error('A mídia deste fundo está indisponível. O fundo atual continua no ar.');
                 } else if (msg.kind === 'video' && libraryVideo.test(id)) {
                   const title = videoTitle(id, library);
                   const look: Look = { ...frameLook, background: 'video', video: `/uploads/${id}` };
@@ -638,6 +645,7 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
                 const candidate = msg.look !== undefined ? { ...item, look: msg.look } : item;
                 verifyPage(candidate, index);
                 const nextProgram = prepareSceneSource(candidate);
+                if (candidate.look.layers?.some((layer: BackgroundLayer) => layer.media) && inspectMedia([candidate], uploadsDir, sceneCatalog).missing.length) throw new Error('A mídia deste item está indisponível. O telão atual continua no ar.');
                 if (msg.look !== undefined) item = saveLook(item, msg.look, msg.revision);
                 sceneProgram = nextProgram;
                 live = { id: item.id, index };
@@ -833,8 +841,16 @@ export function setupShow(app: Express, server: Server, publicPath: string, data
         if (value && typeof value === 'object') return Object.values(value).some(used);
         return false;
       };
-      const usesMedia = (item: ShowItem) => item.look.video.toLowerCase() === url || item.slides.some(slide => slide.image?.toLowerCase() === url);
+      const usesMedia = (item: ShowItem) => item.look.video.toLowerCase() === url || item.slides.some(slide => slide.image?.toLowerCase() === url) ||
+        (item.look.layers?.some(layer => layer.media.toLowerCase() === url) ?? false);
+      let presetUsesMedia = false;
+      try {
+        const presets = JSON.parse(readFileSync(path.join(dataPath, 'fundos.json'), 'utf8')) as { recipe?: { layers?: { media?: string }[] } }[];
+        presetUsesMedia = Array.isArray(presets) && presets.some(preset => preset.recipe?.layers?.some(layer => layer.media?.toLowerCase() === url));
+      } catch (error) { presetUsesMedia = (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
       return library.some(usesMedia) || !!(liveItem && usesMedia(liveItem)) || liveBackdrop?.look.video.toLowerCase() === url ||
+        (liveBackdrop?.look.layers?.some(layer => layer.media.toLowerCase() === url) ?? false) ||
+        presetUsesMedia ||
         (() => { try { return blockCatalog.list().some(block => block.items.some(usesMedia)); } catch { return true; } })() ||
         (sceneCatalog?.list().some(scene => used(scene)) ?? false) || !!(sceneProgram && used(sceneProgram.scene));
     },

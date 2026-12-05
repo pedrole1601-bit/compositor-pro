@@ -28,8 +28,9 @@ O estado do perfil `operator` inclui `resume`, uma posição opcional para selec
 ## Estilos de fundo
 
 - `GET /api/fundos` responde `{ presets }`. Cada estilo contém `id`, `title` e `recipe`. O catálogo local aceita até 200 estilos.
-- `POST /api/fundos` salva uma cópia de `{ title, recipe }` e responde `201 { preset }`. `DELETE /api/fundos/:id` remove uma entrada e responde `{ deleted: true }`. As duas operações exigem `x-compositor-tool: background-presets`, acesso local e mesma origem.
+- `POST /api/fundos` salva uma cópia de `{ title, recipe }` e responde `201 { preset }`. `PUT /api/fundos/:id` atualiza o fundo mantendo o ID e responde `{ preset }`. `DELETE /api/fundos/:id` remove uma entrada e responde `{ deleted: true }`. As mutações exigem `x-compositor-tool: background-presets`, acesso local e mesma origem.
 - `recipe` inclui `background`, `color`, `speed`, `shade` e os campos opcionais `accentColor`, `intensity`, `vignette`, `grain`, `seed`, `patternScale` (50–200) e `patternAngle` (−180–180). Aplicar a receita a um item incorpora seus valores ao visual do roteiro, que segue no pacote `.cpro`. O catálogo de estilos pessoais permanece local.
+- `recipe.layers` guarda de uma a seis camadas da base para o topo. Cada camada tem ID, nome, fonte, visibilidade, opacidade, mistura, transformação e movimento. Imagens JPG/PNG/WebP e vídeos MP4/WebM usam o caminho da Biblioteca local. O pacote de evento inclui as mídias das camadas do roteiro e remapeia os endereços ao importar.
 
 ## Comandos de saída ao vivo
 

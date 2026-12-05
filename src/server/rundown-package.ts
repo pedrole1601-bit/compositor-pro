@@ -5,7 +5,7 @@ import { Readable, Transform, type TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import yazl from 'yazl';
 import yauzl from 'yauzl';
-import type { ShowItem } from '../shared/show.js';
+import type { BackgroundLayer, ShowItem } from '../shared/show.js';
 import type { Frame, Scene, Resolution } from '../shared/types.js';
 import { validateMagicBytes } from './validators.js';
 
@@ -18,6 +18,7 @@ const VIDEO_NAME = /^[\w.-]{1,220}\.(?:mp4|webm)$/i;
 const ASSET_REF = /^\/uploads\/([\w.-]{1,220}\.(?:mp4|webm|jpg|jpeg|png|webp|gif))$/i;
 const ASSET_NAME = /^[\w.-]{1,220}\.(?:mp4|webm|jpg|jpeg|png|webp|gif)$/i;
 const PAGE_IMAGE_REF = /^\/uploads\/([\w.-]{1,220}\.jpg)$/i;
+const LAYER_IMAGE_REF = /^\/uploads\/([\w.-]{1,220}\.(?:jpg|jpeg|png|webp))$/i;
 const MANIFEST = 'manifest.json';
 const MAX_MANIFEST = 1024 ** 2;
 
@@ -118,6 +119,17 @@ export function inspectMedia(library: ShowItem[], uploadsDir: string, catalog?: 
         } else if (!seen.has(name.toLowerCase())) { result.bytes += file.size; seen.add(name.toLowerCase()); }
       }
     }
+    for (const layer of item.look?.layers ?? []) {
+      if (!layer.media) continue;
+      const match = (layer.kind === 'video' ? VIDEO_REF : LAYER_IMAGE_REF).exec(layer.media);
+      if ((layer.kind !== 'video' && layer.kind !== 'image') || !match || !safeZipEntry(match[1])) {
+        result.missing.push({ itemId: item.id, title: item.title, file: layer.media, reason: 'invalid' });
+        continue;
+      }
+      const file = regularFile(uploadsDir, match[1]);
+      if (!file || !validAsset(file.file)) result.missing.push({ itemId: item.id, title: item.title, file: match[1], reason: file ? 'invalid' : 'missing' });
+      else if (!seen.has(match[1].toLowerCase())) { result.bytes += file.size; seen.add(match[1].toLowerCase()); }
+    }
     for (const slide of item.slides ?? []) {
       if (slide.image === undefined && item.look?.background !== 'paginas') continue;
       const name = getPageImageName(slide.image);
@@ -173,7 +185,7 @@ function hashAndCount() {
 
 export async function exportRundown(library: ShowItem[], uploadsDir: string, catalog?: { list: () => Scene[]; resolution: () => Resolution }): Promise<NodeJS.ReadableStream> {
   const byName = new Map<string, { name: string; file: string; size: number; sha256: string }>();
-  const exported = library.map(item => ({ ...item, look: { ...item.look }, slides: item.slides.map(slide => ({ ...slide })) }));
+  const exported = library.map(item => ({ ...item, look: { ...item.look, ...(item.look.layers ? { layers: item.look.layers.map(layer => ({ ...layer })) } : {}) }, slides: item.slides.map(slide => ({ ...slide })) }));
   const sceneMap = new Map<string, Scene>();
   for (const item of exported) if (item.look.background === 'cena' && item.look.sceneId && !sceneMap.has(item.look.sceneId)) {
     const scene = catalog?.list().find(candidate => candidate.id === item.look.sceneId);
@@ -193,6 +205,20 @@ export async function exportRundown(library: ShowItem[], uploadsDir: string, cat
       byName.set(key, entry);
     }
     item.look.video = `/uploads/${entry.name}`;
+  }
+  for (const item of exported) for (const layer of item.look.layers ?? []) {
+    if (!layer.media) continue;
+    const match = (layer.kind === 'video' ? VIDEO_REF : LAYER_IMAGE_REF).exec(layer.media);
+    if ((layer.kind !== 'video' && layer.kind !== 'image') || !match || !safeZipEntry(match[1])) fail('Referência de mídia de camada inválida.');
+    const name = match[1];
+    const key = name.toLowerCase();
+    let entry = byName.get(key);
+    if (!entry) {
+      const local = regularFile(uploadsDir, name);
+      if (!local || !validAsset(local.file)) fail(`Mídia ausente ou inválida: ${name}`);
+      entry = { name, ...local, sha256: '' }; byName.set(key, entry);
+    }
+    layer.media = `/uploads/${entry.name}`;
   }
   for (const item of exported) for (const slide of item.slides) {
     if (slide.image === undefined) continue;
@@ -351,6 +377,11 @@ export async function stageRundown(
   for (const item of library) {
     const match = item.look.background === 'video' && VIDEO_REF.exec(item.look.video);
     if (match) referenced.add(match[1].toLowerCase());
+    for (const layer of item.look.layers ?? []) if (layer.media) {
+      const media = (layer.kind === 'video' ? VIDEO_REF : LAYER_IMAGE_REF).exec(layer.media);
+      if ((layer.kind !== 'video' && layer.kind !== 'image') || !media || !safeZipEntry(media[1])) { zip.close(); fail('Referência de mídia de camada inválida.'); }
+      referenced.add(media[1].toLowerCase());
+    }
     for (const slide of item.slides) {
       if (slide.image === undefined && item.look.background !== 'paginas') continue;
       const name = getPageImageName(slide.image);

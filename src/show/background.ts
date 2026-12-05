@@ -193,6 +193,7 @@ export function generatedBackground() {
   let accentRgb = [0.5, 0.5, 1];
   let uniforms: Record<string, WebGLUniformLocation | null> = {};
   let gl: WebGLRenderingContext | null = null;
+  let observer: ResizeObserver | undefined;
 
   function draw(now: number) {
     request = 0;
@@ -222,7 +223,7 @@ export function generatedBackground() {
       gl.uniform1f(uniforms.patternAngle, look.patternAngle ?? 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    if (!motion.matches) schedule();
+    if (!motion.matches && look.speed > 0) schedule();
   }
 
   function schedule() {
@@ -258,7 +259,8 @@ export function generatedBackground() {
     canvas.addEventListener('webglcontextlost', () => { gl = null; field.removeAttribute('data-gpu'); });
     field.append(canvas, finish);
     field.setAttribute('data-gpu', '');
-    new ResizeObserver(wake).observe(field);
+    observer = new ResizeObserver(wake);
+    observer.observe(field);
     motion.addEventListener('change', wake);
     document.addEventListener('visibilitychange', wake);
   } catch (error) {
@@ -272,18 +274,29 @@ export function generatedBackground() {
       if (!look || next.color !== look.color) rgb = [1, 3, 5].map(index => parseInt(next.color.slice(index, index + 2), 16) / 255);
       const accent = next.accentColor ?? next.color;
       if (!look || accent !== (look.accentColor ?? look.color)) accentRgb = [1, 3, 5].map(index => parseInt(accent.slice(index, index + 2), 16) / 255);
-      const change = !look || next.background !== look.background || next.seed !== look.seed || next.color !== look.color || next.accentColor !== look.accentColor || next.intensity !== look.intensity || next.vignette !== look.vignette || next.grain !== look.grain || next.patternScale !== look.patternScale || next.patternAngle !== look.patternAngle;
+      const change = !look || visible !== active || next.speed !== look.speed || next.background !== look.background || next.seed !== look.seed || next.color !== look.color || next.accentColor !== look.accentColor || next.intensity !== look.intensity || next.vignette !== look.vignette || next.grain !== look.grain || next.patternScale !== look.patternScale || next.patternAngle !== look.patternAngle;
       look = next;
+      field.style.setProperty('--tint', next.color);
+      field.style.setProperty('--period', `${22 / (next.speed || 1)}s`);
       field.style.setProperty('--accent-tint', next.accentColor ?? next.color);
       field.style.setProperty('--vignette-opacity', String((next.vignette ?? 62) / 100));
       field.style.setProperty('--grain-opacity', String((next.grain ?? 25) / 100));
       field.toggleAttribute('data-finish', next.vignette !== undefined || next.grain !== undefined);
       field.className = `field ${look.background}`;
       active = visible;
-      field.toggleAttribute('data-paused', !visible);
+      field.toggleAttribute('data-paused', !visible || next.speed === 0);
       if (change) wake();
-      else schedule();
+      else if (!motion.matches && next.speed > 0) schedule();
     },
     pause() { active = false; cancelAnimationFrame(request); request = lastFrame = 0; field.setAttribute('data-paused', ''); },
+    dispose() {
+      active = false;
+      cancelAnimationFrame(request);
+      observer?.disconnect();
+      motion.removeEventListener('change', wake);
+      document.removeEventListener('visibilitychange', wake);
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      gl = null;
+    },
   };
 }

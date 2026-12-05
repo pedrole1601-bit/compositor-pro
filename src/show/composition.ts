@@ -2,10 +2,12 @@ import type { Cursor, LiveBackdrop, ShowItem, ShowState } from '../shared/show.j
 import { generated } from '../shared/show.js';
 import { generatedBackground } from './background.js';
 import { alignVideo } from './media-time.js';
+import { backgroundStack } from './background-stack.js';
 
 export function composition(root: HTMLElement, placeholder = '') {
   const backdrop = document.createElement('div');
   backdrop.className = 'backdrop';
+  const layers = backgroundStack();
   const text = document.createElement('div');
   const words = document.createElement('div');
   const reference = document.createElement('div');
@@ -15,7 +17,7 @@ export function composition(root: HTMLElement, placeholder = '') {
   const status = document.createElement('div');
   status.className = 'composition-placeholder';
   status.textContent = placeholder;
-  root.append(backdrop, text, status);
+  root.append(backdrop, layers.element, text, status);
   let mediaKey = '';
   let textKey = '';
   let scale = 1;
@@ -54,7 +56,9 @@ export function composition(root: HTMLElement, placeholder = '') {
     const textLook = item?.look;
     const look = options.liveBackdrop?.look ?? textLook;
     const slide = cursor && item?.slides[cursor.index];
-    const procedural = look && Object.hasOwn(generated, look.background);
+    const stack = look?.layers;
+    const hasLayers = !!stack?.length;
+    const procedural = !hasLayers && look && Object.hasOwn(generated, look.background);
     const pageImageUrl = display !== 'black' && item?.kind === 'cena' && look?.background === 'paginas' &&
       typeof slide?.image === 'string' && /^\/uploads\/[\w.-]{1,220}\.jpg$/i.test(slide.image) ? slide.image : '';
     let scene = '';
@@ -63,9 +67,13 @@ export function composition(root: HTMLElement, placeholder = '') {
       else if (sceneSource === undefined) scene = `/api/compositor/scene-preview/${encodeURIComponent(look.sceneId)}`;
       else scene = sceneSource ?? '';
     }
-    const media = procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background === 'cena' ? scene :
+    const media = hasLayers ? 'layers' : procedural ? 'generated' : look?.background === 'video' ? look.video : look?.background === 'cena' ? scene :
       look?.background === 'paginas' ? pageImageUrl : look?.background;
     videoStartedAt = options.liveBackdrop?.startedAt ?? options.videoStartedAt;
+    backdrop.hidden = hasLayers;
+    if (stack?.length) layers.update(stack, display !== 'black', videoStartedAt);
+    else if (layers.element.children.length) layers.update([], false, videoStartedAt);
+    else layers.element.hidden = true;
     if ((media ?? '') !== mediaKey) {
       mediaKey = media ?? '';
       generator?.pause();
@@ -78,7 +86,7 @@ export function composition(root: HTMLElement, placeholder = '') {
         const node = video;
         node.addEventListener('loadedmetadata', () => { if (video === node) alignVideo(node, videoStartedAt); }, { once: true });
         backdrop.append(video);
-        void video.play().catch(() => {});
+        if (!hasLayers) void video.play().catch(() => {});
       } else if (pageImageUrl) {
         const pageImage = document.createElement('img');
         pageImage.className = 'page-image';
@@ -105,6 +113,7 @@ export function composition(root: HTMLElement, placeholder = '') {
       if (video) {
         video.playbackRate = look.speed;
         alignVideo(video, videoStartedAt);
+        if (hasLayers) video.pause();
       }
       if (procedural) generator?.update(look, display !== 'black');
     }

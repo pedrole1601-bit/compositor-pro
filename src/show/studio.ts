@@ -40,6 +40,7 @@ export function createStudio(
     if (!item || item.look.background === 'paginas') return;
     const draft = drafts.get(item.id) ?? { base: item.look, look: item.look };
     const look = { ...draft.look, ...key };
+    if (key.background !== undefined && !key.layers) delete look.layers;
     if (look.background !== 'cena') delete look.sceneId;
     if (sameLook(look, draft.base)) drafts.delete(item.id);
     else drafts.set(item.id, { ...draft, look });
@@ -67,7 +68,9 @@ export function createStudio(
     button.onclick = () => { update({ effect: id as Look['effect'] }); refresh(true); };
     entries.append(button);
   }
-  source.replaceChildren(new Option('Gerador em tempo real', 'generated'), ...Object.entries(sources).map(([id, label]) => {
+  const layersOption = new Option('Fundo em camadas', 'layers');
+  layersOption.disabled = true;
+  source.replaceChildren(new Option('Gerador em tempo real', 'generated'), layersOption, ...Object.entries(sources).map(([id, label]) => {
     const option = new Option(label, id);
     option.disabled = id === 'paginas';
     return option;
@@ -75,7 +78,7 @@ export function createStudio(
   source.onchange = () => {
     if (source.value === 'cena') {
       const current = item && (drafts.get(item.id)?.look ?? item.look);
-      source.value = current && Object.hasOwn(generated, current.background) ? 'generated' : current?.background ?? 'generated';
+      source.value = current?.layers ? 'layers' : current && Object.hasOwn(generated, current.background) ? 'generated' : current?.background ?? 'generated';
       openScenes();
       return;
     }
@@ -181,12 +184,15 @@ export function createStudio(
       reset.disabled = !draft || !!pending;
       status.textContent = additionalStatus || (pending ? 'Salvando…' : draft ? 'Na prévia · Ctrl+Enter coloca no ar' : look?.background === 'paginas' ? 'Visual definido pelas páginas do PDF.' : look ? '' : 'Escolha um item.');
       if (!look || !item) return null;
-      const procedure = Object.hasOwn(generated, look.background);
+      const layered = !!look.layers;
+      const procedure = !layered && Object.hasOwn(generated, look.background);
       if (procedure) activeBackground = look.background as Generated;
       const signature = JSON.stringify([item.id, look]);
       if (signature !== currentInputs) {
         currentInputs = signature;
-        source.value = procedure ? 'generated' : look.background;
+        source.value = layered ? 'layers' : procedure ? 'generated' : look.background;
+        styles.hidden = layered;
+        element('create-backdrop').textContent = layered ? 'Editar camadas' : 'Construir fundo';
         element('generated-fields').hidden = !procedure;
         element('generated-advanced').hidden = !procedure;
         element('video-fields').hidden = look.background !== 'video';

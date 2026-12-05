@@ -1,3 +1,5 @@
+import type { BackgroundLayer } from './background-presets.js';
+
 export const effects = {
   corte: 'Corte', dissolve: 'Dissolver', revelar: 'Revelar linhas', foco: 'Entrar em foco',
   subir: 'Subir', cortina: 'Cortina', expandir: 'Expandir', crossfade: 'Crossfade', rastroluz: 'Rastro de luz',
@@ -22,6 +24,7 @@ export const generated = {
 };
 export const sources = { video: 'Vídeo', cena: 'Cena do compositor', preto: 'Preto', paginas: 'Páginas importadas' };
 export type Generated = keyof typeof generated;
+export type { BackgroundLayer } from './background-presets.js';
 export const kinds = { letra: 'Letra', passagem: 'Passagem', aviso: 'Aviso', cena: 'Cena' };
 
 export interface Slide {
@@ -49,6 +52,7 @@ export interface Look {
   patternScale?: number;
   patternAngle?: number;
   sceneId?: string;
+  layers?: BackgroundLayer[];
 }
 
 export interface ShowItem {

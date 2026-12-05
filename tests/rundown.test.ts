@@ -165,7 +165,7 @@ test('transporta roteiro com vídeo para um perfil limpo e preserva a outra saí
   await writeFile(path.join(uploads, 'culto.mp4'), video);
   const library = structuredClone(demo);
   library[0].bpm = 122;
-  library[0].look = { ...library[0].look, background: 'video', video: '/uploads/culto.mp4' };
+  library[0].look = { ...library[0].look, background: 'aurora', video: '', layers: [{ id: 'moving', name: 'Vídeo de fundo', kind: 'video', visible: true, opacity: 85, blend: 'screen', x: 0, y: 0, scale: 100, rotation: 0, speed: 1, motion: 'none', blur: 0, color: '#112233', accentColor: '#445566', pattern: 'aurora', media: '/uploads/culto.mp4', seed: 8 }] };
   library[1].look.background = 'cena';
   await writeFile(path.join(original, 'roteiro.json'), JSON.stringify(library));
   const source = await launch(original);
@@ -197,7 +197,8 @@ test('transporta roteiro com vídeo para um perfil limpo e preserva a outra saí
     assert.equal(imported.display, 'black');
     assert.deepEqual(imported.library.map(item => item.title), library.map(item => item.title));
     assert.equal(imported.library[0].bpm, 122);
-    const media = path.basename(imported.library[0].look.video);
+    const media = path.basename(imported.library[0].look.layers![0].media);
+    assert.equal(imported.library[0].look.layers?.[0].media, `/uploads/${media}`);
     assert.deepEqual(await readFile(path.join(target, 'uploads', media)), video);
     assert.equal(copy.service.isMediaUsed(media.toUpperCase()), true);
     assert.equal((await importFile(1)).status, 200);

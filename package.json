@@ -1,6 +1,6 @@
 {
   "name": "compositor-pro-v2",
-  "version": "3.0.0-beta.11",
+  "version": "3.0.0-beta.12",
   "description": "Operação ao vivo, projeção e composição visual para eventos",
   "productName": "Compositor Pro",
   "main": "desktop/main.mjs",

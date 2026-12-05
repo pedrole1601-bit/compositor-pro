@@ -104,6 +104,12 @@ export function setupRundownRoutes(app: Express, dataPath: string, access: (req:
         const restored = library.map(item => {
           const video = urls.get(item.look.video.toLowerCase());
           if (item.look.background === 'video' && !video) throw new Error('O pacote tem referências de vídeo incompletas.');
+          const layers = item.look.layers?.map(layer => {
+            if (!layer.media) return { ...layer };
+            const media = urls.get(layer.media.toLowerCase());
+            if (!media) throw new Error('O pacote tem referências de camada incompletas.');
+            return { ...layer, media };
+          });
           const slides = item.slides.map(slide => {
             if (slide.image === undefined) return { ...slide };
             const name = getPageImageName(slide.image);
@@ -113,7 +119,7 @@ export function setupRundownRoutes(app: Express, dataPath: string, access: (req:
           });
           return {
             ...item,
-            look: { ...item.look, video: video ?? '' },
+            look: { ...item.look, video: video ?? '', ...(layers ? { layers } : {}) },
             slides,
           };
         });
