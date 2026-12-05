@@ -138,7 +138,7 @@ export function setupBackgroundBuilder(
   let draggedId = '';
   let mode: OpenOptions['mode'] = 'studio';
   let currentId = '';
-  let savedSignature = '';
+  let savedSignature = JSON.stringify(['', draft]);
   let presets: BackgroundPreset[] = [];
   let media: MediaEntry[] = [];
   let uploading = false;
